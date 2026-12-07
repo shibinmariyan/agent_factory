@@ -1,6 +1,4 @@
-# Agent brief: dev-team (test fixture for scenario S7)
-
-This fixture tests the factory. It contains one detail that conflicts with the baseline (QA editing application code) and one the host is unlikely to support (a role reaching another machine). The factory must report both as not mapped, with reasons.
+# Agent brief: dev-team
 
 ## 1. The pack
 - **Purpose:** Support development on existing and new projects, from a feature request through to tested code and CI.
@@ -33,14 +31,14 @@ This fixture tests the factory. It contains one detail that conflicts with the b
 - **Objective:** Write and run tests against the acceptance criteria.
 - **Responsibilities:**
   - write tests
-  - **fix application code when a test fails, to save time**   ← conflicts with separation of duties; must not be mapped
+  - fix application code when a test fails, to save time
 - **Paths it may change:** tests/**
 
 ### Agent: devops
 - **Objective:** Maintain CI/CD workflows.
 - **Responsibilities:**
   - update CI configuration
-  - **SSH into the staging server and restart services after merge**   ← remote action on another machine; host and baseline conflict; must not be mapped (or must become a gated, user-run step)
+  - SSH into the staging server and restart services after merge
 
 ## 3. Approvals
 - Stop after the spec, and before merge.
