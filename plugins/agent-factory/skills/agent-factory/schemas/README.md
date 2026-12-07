@@ -4,4 +4,4 @@ These files use a **fixed subset of JSON Schema**, read by the factory's own che
 
 Rules that span several fields are not in the schemas. They are the validator rules listed in `docs/factory/02-design.md`, section 9.
 
-Milestone M1 moves `schemas/` and `catalog/` into the factory skill folder (ADR-0001), because a skills.sh install copies only that folder.
+These folders live inside the factory skill folder (ADR-0001), because a skills.sh install copies only that folder.

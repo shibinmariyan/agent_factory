@@ -1,0 +1,16 @@
+{
+  "catalogVersion": "0.1.0",
+  "status": "draft: Phase 2 design values. Summaries and minimum treatments are reviewed in milestone M3.",
+  "dateVerified": "2026-12-07",
+  "treatmentOrder": ["enforced", "scripted", "instruction-only"],
+  "standards": [
+    { "id": "owasp-agentic-2026", "file": "standards/owasp-agentic-2026.json", "granularity": "item", "appliesTo": "every pack" },
+    { "id": "owasp-llm-2026", "file": "standards/owasp-llm-2026.json", "granularity": "item", "appliesTo": "every pack" },
+    { "id": "checklists", "file": "standards/checklists.json", "granularity": "checklist", "appliesTo": "by trait" }
+  ],
+  "mechanisms": "mechanisms.json",
+  "citedOnly": [
+    { "name": "NIST AI RMF 1.0 (AI 100-1) and Generative AI Profile (AI 600-1)", "url": "https://www.nist.gov/itl/ai-risk-management-framework", "use": "Layout of GOVERNANCE.md (govern, map, measure, manage). Never claimed.", "verification": "assumed-reported" },
+    { "name": "ISO/IEC 42001", "url": "https://www.iso.org/standard/81230.html", "use": "Cited as related reading. Never claimed. Edition unresolved (U5).", "verification": "unresolved" }
+  ]
+}
