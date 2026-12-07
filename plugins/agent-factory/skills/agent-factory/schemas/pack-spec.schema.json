@@ -431,8 +431,57 @@
               },
               "gateAfter": {
                 "$ref": "#/$defs/id"
+              },
+              "verdict": {
+                "description": "The name of a string field in the handoff this stage writes. Its value must be `pass` or `fail`. Stages that come after this one do not start, and the run is not accepted, until it is `pass`.",
+                "type": "string",
+                "pattern": "^[a-zA-Z][a-zA-Z0-9]*$"
+              },
+              "group": {
+                "description": "Stages that share a group may run at the same time. Their roles must differ and their write paths must not overlap.",
+                "$ref": "#/$defs/id"
+              },
+              "optional": {
+                "description": "True when the stage may be left out of a run. The orchestrator leaves it out only through the run script, which records who agreed and why.",
+                "type": "boolean"
+              },
+              "triggers": {
+                "description": "Only on an optional stage. Globs inside the project. When a file changed during the run matches one, the stage is required even if it was left out.",
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 12,
+                "items": {
+                  "type": "string",
+                  "maxLength": 120
+                }
               }
             }
+          }
+        },
+        "commitAfter": {
+          "description": "The id of a required stage with a `verdict`. The orchestrator commits the run's changes after it has passed, and the policy hook denies a commit before that.",
+          "$ref": "#/$defs/id"
+        },
+        "ignoredPaths": {
+          "description": "Folders that tools write to on their own, such as a code graph or test coverage, which the run script's changed-file check ignores. Either `<folder>/**` (one folder in the project) or `**/<name>/**` (every folder with that name). They must not overlap a role's write paths or a stage's triggers.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "string",
+            "pattern": "^(\\*\\*/[A-Za-z0-9._-]+|[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*)/\\*\\*$",
+            "maxLength": 120
+          }
+        },
+        "protectedBranches": {
+          "description": "Only with `commitAfter`. Branches the hook refuses a commit on during a run. Default: main and master.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]*$",
+            "maxLength": 80
           }
         },
         "handoffs": {

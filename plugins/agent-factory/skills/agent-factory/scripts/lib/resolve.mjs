@@ -94,8 +94,10 @@ export function resolve(spec, catalog) {
   const needsRun = shape !== 'workflow' || (spec.gates || []).length > 0;
   const needsPinned = (spec.skills || []).some((s) => s.source === 'pinned');
 
+  const stages = spec.coordination?.stages || [];
   const active = catalog.mechanisms.filter((m) =>
     (!m.shapes || m.shapes.includes(shape)) && (!m.needsHooks || needsHooks) && (!m.needsRun || needsRun) && (!m.needsPinned || needsPinned)
+    && (!m.needsVerdict || stages.some((s) => s.verdict)) && (!m.needsOptional || stages.some((s) => s.optional)) && (!m.needsGroup || stages.some((s) => s.group)) && (!m.needsCommitGate || Boolean(spec.coordination?.commitAfter))
     && (!m.needsAnyTrait || m.needsAnyTrait.some((t) => traits[t])));
   const mechanisms = active.map((m) => ({ id: m.id, full: m.full, skill: m.skill }));
   const byId = new Map(active.map((m) => [m.id, m]));

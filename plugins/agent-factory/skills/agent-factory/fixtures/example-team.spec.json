@@ -130,6 +130,7 @@
           "draft"
         ],
         "writes": "review",
+        "verdict": "verdict",
         "gateAfter": "publish"
       }
     ],

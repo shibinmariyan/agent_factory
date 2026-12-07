@@ -29,8 +29,11 @@ export function globToRegExp(glob) {
   return new RegExp(`^${re}$`);
 }
 
-/** Decides one call. Pure: no file access. `run` is the active run id or null. Returns { decision, reason, categories, caller } or null to pass. */
-export function decide(policy, input, projectDir, run, real = (p) => p) {
+// A git command that records a commit: commit, merge, cherry-pick, revert or am, after any of git's own options.
+const COMMITS = /(^|[\s;&|(])git(\s+(-[Cc]\s+\S+|--?[A-Za-z][\w-]*(=\S+)?))*\s+(commit|merge|cherry-pick|revert|am)(\s|$)/;
+
+/** Decides one call. Pure: no file access. `run` is the active run id or null. `state` is the run's record and the current branch, read by the caller when the pack limits commits. Returns { decision, reason, categories, caller } or null to pass. */
+export function decide(policy, input, projectDir, run, real = (p) => p, state = null) {
   const tool = String(input.tool_name || '');
   const args = input.tool_input || {};
   const type = input.agent_type;
@@ -80,6 +83,12 @@ export function decide(policy, input, projectDir, run, real = (p) => p) {
     if (touchesRun && caller !== 'orchestrator') return deny('A role does not run the pack\'s run script or touch the run folder through the shell.');
     // The orchestrator may run the run script, as one plain command and nothing else.
     if (touchesRun && !/^\s*node\s+[^\s;|&<>$`()]*run\.mjs(\s+[\p{L}\p{N}._@:-]+)*\s*$/u.test(plain)) return deny('The run folder is changed only by the pack\'s run script, called as one plain command.');
+    if (policy.commit && COMMITS.test(plain)) {
+      const st = state?.stages?.[policy.commit.after];
+      if (!(st && st.status === 'done' && st.verdict === 'pass')) return deny(`No commit until stage "${policy.commit.after}" of a run has passed. Finish that stage first.`);
+      if (!state.branch) return deny('No commit: the current branch could not be read.');
+      if (policy.commit.protectedBranches.includes(state.branch)) return deny(`No commit on "${state.branch}". Work on a branch made for the task.`);
+    }
     if (c.opaque) return finish('gated', 'The command hides what it runs (inline code, a nested shell, or an option that starts another program).');
   } else if (Object.hasOwn(policy.tools, tool)) {
     const t = policy.tools[tool];
@@ -146,6 +155,16 @@ function realParent(p) {
   }
 }
 
+/** The branch that HEAD names, or null when it names none or cannot be read. Follows a worktree's `.git` file. */
+function branchOf(projectDir) {
+  try {
+    let dir = path.join(projectDir, '.git');
+    if (fs.statSync(dir).isFile()) dir = path.resolve(projectDir, /^gitdir: (.+)$/m.exec(fs.readFileSync(dir, 'utf8'))[1].trim());
+    const m = /^ref: refs\/heads\/(.+)$/m.exec(fs.readFileSync(path.join(dir, 'HEAD'), 'utf8'));
+    return m ? m[1].trim() : null;
+  } catch { return null; }
+}
+
 function main() {
   let input, policy;
   try {
@@ -162,7 +181,12 @@ function main() {
     let run = null;
     try { run = fs.readFileSync(path.join(runsDir, 'ACTIVE'), 'utf8').trim() || null; } catch (e) { if (e.code !== 'ENOENT') throw e; }
     if (run && !/^[A-Za-z0-9-]+$/.test(run)) throw new Error('bad run id');
-    const d = decide(policy, input, fs.realpathSync(projectDir), run, realParent);
+    let state = null;
+    if (policy.commit && run) {
+      // A run record that cannot be read blocks the call, like any other failure here.
+      state = { stages: JSON.parse(fs.readFileSync(path.join(runsDir, run, 'run.json'), 'utf8')).stages || {}, branch: branchOf(projectDir) };
+    }
+    const d = decide(policy, input, fs.realpathSync(projectDir), run, realParent, state);
     if (!d) return;
     if (run) {
       audit(path.join(runsDir, run), {

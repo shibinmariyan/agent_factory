@@ -112,7 +112,13 @@ export function generate(spec, catalog) {
       ...(isWorkflow ? [] : [
         'The policy hook matches shell commands against patterns. A command written to hide what it does can avoid the match. Only a sandbox limits that; turn on your host\'s sandbox for a hard limit.',
         'The changed-file check runs after a role has finished. It reports a change outside the role\'s write paths; it does not prevent one made through the shell. It does not look inside `.git` or `node_modules`, or outside the project folder.',
-        'A run is accepted when every stage passed its checks, every gate is approved and the log is whole. Acceptance does not judge the quality of the work or read a reviewer\'s verdict; you see that at the gate.',
+        (spec.coordination?.stages || []).some((x) => x.verdict)
+          ? 'A run is accepted when every stage that ran passed its checks, every verdict is `pass`, every gate is approved and the log is whole. The run script reads the verdict a reviewer wrote. It does not judge the quality of the work or of the review, and a reviewer that passes bad work passes the check.'
+          : 'A run is accepted when every stage passed its checks, every gate is approved and the log is whole. Acceptance does not judge the quality of the work or read a reviewer\'s verdict; you see that at the gate.',
+        ...((spec.coordination?.stages || []).some((x) => x.optional) ? ['A stage marked optional is left out when the orchestrator records that you agreed. Nothing verifies that you did; the run folder keeps the name and reason it recorded. Trigger patterns catch only the file names they list.'] : []),
+        ...((spec.coordination?.stages || []).some((x) => x.group) ? ['Stages of one group may run at the same time. The run script credits each changed file to the stage whose write paths cover it, so it does not notice one of those stages writing into the paths of another through the shell; the hook stops the file-edit tools from doing that. A file changed outside every running role\'s paths fails whichever of those stages ends first, which may not be the one that changed it. Whether the stages really overlapped depends on the orchestrator starting them together; the run record says whether they did.'] : []),
+        ...(spec.coordination?.ignoredPaths ? [`The run script does not check files under ${spec.coordination.ignoredPaths.map((g) => `\`${g}\``).join(', ')}, so a role that writes there through the shell is not noticed, and those files are never credited to a stage or matched against a trigger.`] : []),
+        ...(spec.coordination?.commitAfter ? ['The commit rule covers the usual git commands that record a commit, during a run. It does not cover your own session outside a run, a commit made by another tool, or a push, which always needs your approval.'] : []),
         'Approvals are recorded by the orchestrator when you say yes. Nothing verifies the approver\'s name, and a model could record an approval you did not give. The audit log and receipts show a skipped step; a role with shell access could rewrite them.',
         'For a gated action the hook asks your host to show its permission prompt. In a session that cannot prompt, the action is refused.',
       ]),
@@ -194,20 +200,38 @@ function teamFiles(spec, catalog, view, files) {
   const checklists = new Map(catalog.standards.find((s) => s.id === 'checklists').controls.map((c) => [c.id, c]));
   const none = (list) => (list && list.length ? list : ['None.']);
 
+  const protectedBranches = coord.protectedBranches || ['main', 'master'];
+  const writtenByOptional = new Set(coord.stages.filter((s) => s.optional && s.writes).map((s) => s.writes));
   const stageLines = coord.stages.map((s) => {
     const role = roles.get(s.role), n = role.instances || 1;
-    let line = `**Stage \`${s.id}\`, role \`${s.role}\`.** Run \`node scripts/run.mjs begin ${s.id}\`; it prints the file paths for this stage. `;
+    let line = `**Stage \`${s.id}\`, role \`${s.role}\`.** `;
+    if (s.group) {
+      const mates = coord.stages.filter((x) => x.group === s.group && x.id !== s.id).map((x) => `\`${x.id}\``).join(', ');
+      line += `This stage is in the group \`${s.group}\` with ${mates}, and they work at the same time. For the group, change the order of the steps: first run \`begin\` for every stage of the group that is not left out, then start all their subagents in one message, and as each replies save its handoff and run its \`end\`. `;
+    }
+    if (s.optional) {
+      line += `This stage is optional. Leave it out only when the request does not need this role's work. Tell the user which stage you would leave out and why, and only when they agree run \`node scripts/run.mjs skip ${s.id} --by <their name> --why <the reason in plain words, no punctuation>\`, then go to the next stage. `;
+      if (s.triggers) line += `The run script requires it after all if a file matching ${s.triggers.map((g) => `\`${g}\``).join(', ')} is changed during the run; run it then. `;
+      line += 'Otherwise: ';
+    }
+    line += `Run \`node scripts/run.mjs begin ${s.id}\`; it prints the file paths for this stage. `;
     line += n > 1 ? `Start up to ${n} copies of the subagent \`${name}:${s.role}\` at once with the Agent tool, each with a separate part of the work that touches different files. ` : `Start the subagent \`${name}:${s.role}\` with the Agent tool. `;
     line += 'In the prompt give the user\'s request and the task for this stage';
-    line += (s.reads || []).length ? `, and tell it to read ${s.reads.map((h) => `\`handoffs/${h}.json\``).join(' and ')} at the paths printed. ` : '. ';
+    line += (s.reads || []).length ? `, and tell it to read ${s.reads.map((h) => `\`handoffs/${h}.json\``).join(' and ')} at the paths printed${s.reads.some((h) => writtenByOptional.has(h)) ? ' (a handoff from a stage that was left out does not exist; tell the role so)' : ''}. ` : '. ';
     if (s.writes) line += `Its reply must be one JSON object with the fields ${fieldList(handoffs[s.writes])}${n > 1 ? '; merge the copies\' replies into one object without changing their content' : ''}. Save it unchanged as \`handoffs/${s.writes}.json\` at the path printed. `;
     line += `Then run \`node scripts/run.mjs end ${s.id}\`. If it fails, show the user why; you may begin the stage again at most ${coord.maxRetries} time${coord.maxRetries === 1 ? '' : 's'}.`;
+    if (s.verdict) line += ` **Verdict:** the field \`${s.verdict}\` must be exactly \`pass\` or \`fail\`, and the run script reads it. On \`fail\`, show the user the findings, begin again the stage of the role whose work was judged, giving it the findings, and then run this stage again. The stages between are out of date and run again too. Never change the work or the verdict yourself. The stages after this one do not start until it is \`pass\`.`;
     if (s.gateAfter) {
       const g = gates[s.gateAfter];
       line += ` **Gate \`${s.gateAfter}\`:** stop and show the user: ${g.shows} Ask whether they approve. Only when they say yes, run \`node scripts/run.mjs approve ${s.gateAfter} --by <their name>\`.${g.approvals > 1 ? ` This gate needs ${g.approvals} approvals from different people; ask for each one.` : ''} If they say no, stop.`;
     }
     return line;
   });
+
+  if (coord.commitAfter) {
+    stageLines.unshift(`**Branch.** Run \`git status\` and \`git branch --show-current\`, each as its own command. If the branch is ${protectedBranches.map((b) => `\`${b}\``).join(' or ')}, create a branch for this task with \`git switch -c <name>\`, named after the ticket id when the user gave one, unless the user told you to stay on a branch they named. Leave uncommitted changes exactly as they are: do not stash, reset or discard them. Tell the user which branch the work is on.`);
+    stageLines.push(`**Commit.** Only after stage \`${coord.commitAfter}\` has passed. Run \`git add\` naming only the files this run changed, then \`git commit\` with a message that says what changed and why, each as its own command. The policy hook refuses a commit before \`${coord.commitAfter}\` has passed, and on ${protectedBranches.map((b) => `\`${b}\``).join(' or ')}. Never push; a push is the user's decision.`);
+  }
 
   const solo = soloMode(spec, catalog);
   view.installBlock += solo.ok
@@ -219,9 +243,10 @@ function teamFiles(spec, catalog, view, files) {
       ? 'If they are not available to you, this is a skills-only copy with no agents and no hooks. Tell the user that it will run in solo mode, where nothing is enforced and one model plays every role, and ask whether to go on. If they agree, follow the stages, but wherever a stage says to start a subagent, read `roles/<role>.md` in this skill\'s folder and do that role\'s work yourself under its rules, then write its reply as the handoff. Never use solo mode when the subagent types are available.'
       : 'If they are not available to you, stop and tell the user: this pack was installed without its agents and hooks (a skills-only copy), and it does not run that way.',
     roleTypes: spec.roles.map((x) => `\`${name}:${x.id}\``).join(', '),
-    stageLines, lastN: coord.stages.length + 2,
+    stageLines, lastN: stageLines.length + 2,
     limitLines: [
       `A stage may be retried ${coord.maxRetries} time${coord.maxRetries === 1 ? '' : 's'} after a failed check, and sent back for fixes ${coord.maxFixCycles} time${coord.maxFixCycles === 1 ? '' : 's'}. The run script refuses more.`,
+      ...(coord.stages.some((s) => s.group) ? ['Tell the user that stages ran at the same time only when `node scripts/run.mjs accept` or `status` says they did.'] : []),
       'While a run is active, the pack\'s policy hook also checks your own tool calls. If a call is denied, do not look for another way; tell the user.',
     ],
   });
@@ -234,7 +259,9 @@ function teamFiles(spec, catalog, view, files) {
     neverStore: (r.policy?.neverStore || []).map((v) => ({ label: v, pattern: v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') })),
     roles: Object.fromEntries(spec.roles.map((x) => [x.id, { writePaths: x.writePaths }])),
     maxRetries: coord.maxRetries, maxFixCycles: coord.maxFixCycles,
+    ...(coord.ignoredPaths ? { ignoredPaths: coord.ignoredPaths } : {}),
   });
+  const commit = coord.commitAfter ? { commit: { after: coord.commitAfter, protectedBranches } } : {};
 
   for (const role of spec.roles) {
     const mine = coord.stages.filter((s) => s.role === role.id && s.writes);
@@ -265,7 +292,7 @@ function teamFiles(spec, catalog, view, files) {
   files['hooks/policy.mjs'] = tpl('shared/hooks/policy.mjs');
   files['hooks/classify.mjs'] = tpl('shared/hooks/classify.mjs');
   files['hooks/policy.json'] = stable({
-    pack: name, ...table,
+    pack: name, ...table, ...commit,
     callers: Object.fromEntries(Object.entries(r.actions).map(([who, levels]) => [who, { levels, writePaths: roles.has(who) ? roles.get(who).writePaths : null }])),
     forbiddenPaths: r.policy?.forbiddenPaths || [],
     tools: Object.fromEntries((spec.network.tools || []).map((t) => [t.tool, { category: t.category || 'network', domains: t.domains || [] }])),

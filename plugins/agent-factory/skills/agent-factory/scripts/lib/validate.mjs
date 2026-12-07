@@ -87,11 +87,53 @@ function roleRules(spec, catalog, err) {
     for (const h of s.reads || []) if (!written.has(h)) err('V16', `stage ${s.id}: reads handoff "${h}", which no earlier stage writes`);
     if (s.writes && !handoffs.has(s.writes)) err('V16', `stage ${s.id}: writes handoff "${s.writes}", which is not declared`);
     if (s.gateAfter && !gates.has(s.gateAfter)) err('V16', `stage ${s.id}: gate "${s.gateAfter}" is not declared`);
+    if (s.verdict) {
+      const f = (coord.handoffs || []).find((h) => h.id === s.writes)?.fields.find((x) => x.name === s.verdict);
+      if (!f || f.type !== 'string') err('V16', `stage ${s.id}: \`verdict\` must name a string field of the handoff the stage writes`);
+    }
+    if (s.triggers && !s.optional) err('V16', `stage ${s.id}: only an optional stage has \`triggers\``);
+    for (const g of s.triggers || []) if (!/^[A-Za-z0-9._/*?@+-]+$/.test(g) || /^[/~]|(^|\/)\.\.(\/|$)/.test(g)) err('V16', `stage ${s.id}: trigger "${g}" must be a glob inside the project`);
     seen.add(s.id); if (s.writes) written.add(s.writes);
   }
   const order = coord.stages.map((s) => s.role);
   for (const r of roles) for (const x of r.reviewsRoles || []) if (ids.includes(x) && x !== r.id && !(order.includes(x) && order.lastIndexOf(r.id) > order.indexOf(x))) err('V16', `role ${r.id} reviews ${x}, so it needs a stage after ${x}'s first stage`);
   for (const id of ids) if (!coord.stages.some((s) => s.role === id)) err('V16', `role ${id} has no stage`);
+  // A review that can be left out is not a review the pack can promise.
+  if (spec.shape.type === 'team') {
+    for (const r of roles.filter((x) => x.writePaths.length)) {
+      const first = order.indexOf(r.id);
+      if (first >= 0 && !coord.stages.some((s, i) => i > first && !s.optional && (roles.find((o) => o.id === s.role)?.reviewsRoles || []).includes(r.id))) err('V16', `role ${r.id} changes files, so a role that reviews it needs a later stage that is not optional`);
+    }
+  }
+  // Stages that run at the same time: different roles, write paths that cannot meet, and no order between them.
+  const before = (g) => g.split(/[*?]/)[0];
+  for (const group of new Set(coord.stages.map((s) => s.group).filter(Boolean))) {
+    const members = coord.stages.filter((s) => s.group === group);
+    if (members.length < 2) err('V16', `group ${group} has one stage; a group needs two or more`);
+    if (new Set(members.map((s) => s.role)).size !== members.length) err('V16', `group ${group}: each stage needs a different role. Use \`instances\` for copies of one role.`);
+    for (const s of members) if ((s.after || []).some((a) => members.some((m) => m.id === a))) err('V16', `group ${group}: stage ${s.id} comes after another stage of the group, so they cannot run together`);
+    for (const [i, a] of members.entries()) for (const b of members.slice(i + 1)) {
+      if (a.role === b.role) continue;
+      for (const x of roles.find((r) => r.id === a.role)?.writePaths || []) for (const y of roles.find((r) => r.id === b.role)?.writePaths || []) {
+        if (before(x).startsWith(before(y)) || before(y).startsWith(before(x))) err('V16', `group ${group}: ${a.role} may write ${x} and ${b.role} may write ${y}. Roles that work at the same time need write paths that cannot overlap.`);
+      }
+    }
+  }
+  if (coord.commitAfter) {
+    const c = coord.stages.find((s) => s.id === coord.commitAfter);
+    if (!c || !c.verdict || c.optional) err('V16', '`commitAfter` must name a stage that has a `verdict` and is not optional');
+  }
+  if (coord.protectedBranches && !coord.commitAfter) err('V16', '`protectedBranches` needs `commitAfter`');
+  // Ignored tool-output folders (D47): never the pack's own folders, never where a role writes or a trigger looks.
+  for (const g of coord.ignoredPaths || []) {
+    const named = g.startsWith('**/'), dir = named ? g.slice(3, -3) : g.slice(0, -3);
+    if (dir.split('/').some((x) => x === '.' || x === '..')) { err('V16', `ignored path ${g} must be a folder inside the project`); continue; }
+    if (['.git', '.claude', '.agent-factory', 'node_modules'].includes(dir.split('/')[0]) || ['.agent-factory', '.claude'].includes(dir)) err('V16', `ignored path ${g} covers a folder the pack or the host uses`);
+    const probes = named ? [`${dir}/p`, `p/${dir}/p`] : [`${dir}/p`, `${dir}/p/p`];
+    const hits = (x) => { const lit = before(x); return (!named && lit && (lit.startsWith(`${dir}/`) || `${dir}/`.startsWith(lit) || lit === dir)) || (named && lit.split('/').includes(dir)) || probes.some((f) => globToRegExp(x).test(f)); };
+    for (const r of roles) for (const x of r.writePaths || []) if (hits(x)) err('V16', `ignored path ${g} overlaps role ${r.id}'s write path ${x}. The run script would stop checking that role's work there.`);
+    for (const s of coord.stages) for (const x of s.triggers || []) if (hits(x)) err('V16', `ignored path ${g} overlaps stage ${s.id}'s trigger ${x}, so a change there could not bring the stage back`);
+  }
   for (const g of spec.gates || []) {
     if (!coord.stages.some((s) => s.gateAfter === g.id)) err('V16', `gate ${g.id} is not used by any stage`);
     if (g.artifact && !(/^handoffs\/[a-z0-9-]+\.json$/.test(g.artifact) && handoffs.has(g.artifact.slice(9, -5)))) err('V16', `gate ${g.id}: the artifact must be a declared handoff file, written as handoffs/<id>.json`);

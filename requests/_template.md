@@ -23,10 +23,16 @@ Development copy of the brief template. The installed factory ships its own copy
 - **Done when:** <checks that can be verified>
 - **Escalate to the user when:** <...>
 - **Runs as several copies?** <yes/no; if yes, how work is split>
+- **Needed in every run?** <yes / no: which requests can do without it, and which changed files must bring it back (e.g. migrations, *.sql)>
+- **Works at the same time as:** <other agents, or none. They must change different folders>
+- **Does its verdict block the work?** <no / yes: later steps wait until it passes, and a fix is judged again>
 
 ## 3. Approvals
 - **Where should the pack stop for you?** <e.g. after the spec, before merge, before any message is sent>
 - **Actions that must always need approval:** <sending, applying, spending, deploying, publishing...>
+- **Folders tools write to during a run, that no agent owns:** <e.g. `.engram/`, `coverage/`, or none>
+- **Should the pack commit its own work?** <no / yes: after which check has passed, and which branches it must never commit on>
+- **How many times may work be sent back for fixes before the pack stops for you?** <e.g. 3>
 
 ## 4. Network and data
 - **Network needed?** <no / yes: which tools, and why>
