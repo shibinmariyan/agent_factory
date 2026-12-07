@@ -1,5 +1,7 @@
 # Standards catalog: seed list
 
+> **Moved.** This file was `catalog/standards-seed.md` until 2026-12-07; earlier phase reports cite it by that path. The catalog itself is in `plugins/agent-factory/skills/agent-factory/catalog/`, and every `catalog/` path below means that folder.
+
 > **Superseded for baseline entries.** Phase 1 checked this list (`docs/factory/01-research.md`, section 6) and Phase 2 wrote the draft catalog in `catalog/catalog.json` and `catalog/standards/`. The corrections below were applied on 2026-12-07. This file stays as the record of sections B, C and E.
 
 These are candidates, not verified entries. Granularity: the two Top 10s are mapped **one row per item**. Large standards (ASVS, CWE Top 25, web Top 10, supply chain) are mapped as **one checklist control each**, so a pack never carries hundreds of rows. Phase 1 confirms each one's current edition, its item or control IDs and titles, and its reuse licence. Phase 2 turns them into catalog files.
