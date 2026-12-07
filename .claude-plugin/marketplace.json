@@ -1,7 +1,14 @@
 {
   "name": "agent-factory",
-  "owner": { "name": "Agent Factory maintainers" },
+  "description": "Agent Factory: builds governed, publishable agent packs for Claude Code.",
+  "owner": {
+    "name": "Agent Factory maintainers"
+  },
   "plugins": [
-    { "name": "agent-factory", "source": "./plugins/agent-factory", "description": "Turns a request or a brief into a governed, publishable agent pack." }
+    {
+      "name": "agent-factory",
+      "source": "./plugins/agent-factory",
+      "description": "Turns a request or a brief into a governed, publishable agent pack."
+    }
   ]
 }

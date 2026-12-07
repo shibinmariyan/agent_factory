@@ -25,13 +25,13 @@ Nothing else is installed. The factory's scripts use only what ships with Node.j
 In Claude Code:
 
 ```
-/plugin install agent-factory --marketplace <owner>/<repo>
+/plugin install agent-factory --marketplace shibinmariyan/agent_factory
 ```
 
 Or as a plain skill:
 
 ```
-npx skills add <owner>/<repo> --skill agent-factory
+npx skills add shibinmariyan/agent_factory --skill agent-factory
 ```
 
 ## Make an agent
