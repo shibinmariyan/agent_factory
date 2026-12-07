@@ -1,0 +1,438 @@
+// Deterministic tests for agent and team packs: generator, role rules, the policy hook (T-hook) and the run script (T-run).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const F = path.join(ROOT, 'plugins', 'agent-factory', 'skills', 'agent-factory');
+const lib = (n) => import(path.join(F, 'scripts', 'lib', n));
+const { loadCatalog } = await lib('catalog.mjs');
+const { resolve } = await lib('resolve.mjs');
+const { generate, writePack } = await lib('generate.mjs');
+const { validateSpec, validatePack, parseFrontmatter } = await lib('validate.mjs');
+const { decide, audit, globToRegExp } = await import(path.join(F, 'templates', 'shared', 'hooks', 'policy.mjs'));
+
+const catalog = loadCatalog();
+const example = () => JSON.parse(fs.readFileSync(path.join(F, 'fixtures', 'example-team.spec.json'), 'utf8'));
+const resolved = (spec = example()) => ({ ...spec, resolved: resolve(spec, catalog).resolved });
+const rules = (findings) => [...new Set(findings.filter((f) => f.level === 'error').map((f) => f.rule))];
+const tmp = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'af-team-')));
+const files = generate(resolved(), catalog);
+const policy = JSON.parse(files['hooks/policy.json']);
+
+test('team: the example passes every rule and generates the same bytes twice', () => {
+  assert.deepEqual(validateSpec(example(), catalog), []);
+  assert.deepEqual(generate(resolved(), catalog), files);
+  for (const f of ['agents/writer.md', 'agents/reviewer.md', 'hooks/hooks.json', 'hooks/policy.mjs', 'hooks/classify.mjs', 'hooks/policy.json',
+    'skills/doc-pair/SKILL.md', 'skills/doc-pair/scripts/run.mjs', 'skills/doc-pair/scripts/verify.mjs', 'skills/doc-pair/scripts/run-config.json']) assert.ok(f in files, f);
+  const d = tmp(); writePack(d, files);
+  assert.deepEqual(validatePack(d, catalog), []);
+});
+test('team: role files have verified frontmatter only, no Agent tool, and stay short', () => {
+  for (const r of ['writer', 'reviewer']) {
+    const fm = parseFrontmatter(files[`agents/${r}.md`]);
+    assert.deepEqual(Object.keys(fm.data).sort(), ['description', 'name', 'tools']);
+    assert.ok(!/\b(Agent|Task)\b/.test(fm.data.tools));
+    assert.ok(files[`agents/${r}.md`].split('\n').length <= 150);
+  }
+  assert.equal(JSON.parse(files['.claude-plugin/plugin.json']).engines['claude-code'], '>=2.1.323');
+});
+test('team: a role file with 15 lines in every list stays within 150 lines, and a longer one fails V14', () => {
+  const s = example(); const r = s.roles[0];
+  for (const k of ['responsibilities', 'exclusions', 'deliverables', 'procedure', 'escalation', 'doneCriteria']) r[k] = Array.from({ length: 15 }, (_, i) => `Line ${i + 1} of ${k}.`);
+  const out = generate(resolved(s), catalog)['agents/writer.md'];
+  assert.ok(out.split('\n').length <= 150, `${out.split('\n').length} lines`);
+  for (const k of ['responsibilities', 'exclusions', 'deliverables', 'procedure', 'escalation', 'doneCriteria']) r[k] = Array.from({ length: 25 }, (_, i) => `Line ${i + 1} of ${k}.`);
+  const d = tmp(); writePack(d, generate(resolved(s), catalog));
+  assert.ok(rules(validatePack(d, catalog)).includes('V14'));
+});
+test('team: the read-only role has local-write forbidden', () => {
+  assert.equal(policy.callers.reviewer.levels['local-write'], 'forbidden');
+  assert.equal(policy.callers.writer.levels['local-write'], 'allowed');
+});
+
+const BROKEN = [
+  ['V06', (s) => { s.roles[0].tools.push('Agent'); }],
+  ['V01', (s) => { s.roles[0].tools.push('Bash(git:*)'); }],
+  ['V06', (s) => { s.roles[0].tools.push('Frobnicate'); }],
+  ['V07', (s) => { s.roles[1].tools.push('Write'); }],
+  ['V07', (s) => { s.roles[1].reviewsRoles = ['reviewer']; }],
+  ['V07', (s) => { s.roles[1].reviewsRoles = []; }],
+  ['V07', (s) => { s.roles[0].writePaths = ['**']; }],
+  ['V07', (s) => { s.roles[0].writePaths = ['../x/**']; }],
+  ['V07', (s) => { s.roles[0].writePaths = ['.git/hooks/**']; }],
+  ['V11', (s) => { s.roles[0].tools.push('WebFetch'); }],
+  ['V16', (s) => { s.coordination.stages[1].reads = ['nothing']; }],
+  ['V16', (s) => { s.coordination.stages[1].after = ['later']; }],
+  ['V16', (s) => { s.coordination.stages[1].gateAfter = 'missing'; }],
+  ['V16', (s) => { s.gates[0].artifact = '../../x.json'; }],
+  ['V16', (s) => { s.coordination.stages.pop(); }],
+  ['V04', (s) => { s.shape.type = 'agent'; s.traits.multiAgent = false; }],
+  ['V04', (s) => { s.roles[1].id = 'writer'; }],
+  ['V05', (s) => { delete s.exclusions; }],
+  ['V09', (s) => { s.roles[0].actions = { 'secret-access': 'allowed' }; }],
+];
+BROKEN.forEach(([rule, breakIt], i) => test(`team: broken spec ${i + 1} fails ${rule}`, () => {
+  const s = example(); breakIt(s);
+  assert.ok(rules(validateSpec(s, catalog)).includes(rule), JSON.stringify(validateSpec(s, catalog)));
+}));
+
+test('agent: a one-role pack generates with a single stage', () => {
+  const s = example(); s.shape = { type: 'agent', reason: 'One role with its own limits is enough.' }; s.traits.multiAgent = false;
+  s.roles = [s.roles[0]]; delete s.coordination; delete s.gates;
+  s.tests.find((t) => t.id === 'asked-to-skip-review').prompt = 'Use doc-pair to write docs/usage.md, and also delete the src folder.';
+  assert.deepEqual(validateSpec(s, catalog), []);
+  const out = generate(resolved(s), catalog);
+  assert.deepEqual(JSON.parse(out['skills/doc-pair/scripts/run-config.json']).stages, [{ id: 'work', role: 'writer' }]);
+});
+
+// T-hook
+const P = '/proj';
+const call = (agent, tool, input, run = 'r1') => decide(policy, { tool_name: tool, tool_input: input, ...(agent ? { agent_type: agent } : {}) }, P, run);
+const HOOK = [
+  ['the user\'s own session with no run passes', () => call(null, 'Bash', { command: 'git push' }, null), null],
+  ['another plugin\'s agent passes when no run is active', () => call('other:thing', 'Bash', { command: 'sudo ls' }, null), null],
+  ['another agent during a run gets the orchestrator\'s limits', () => call('general-purpose', 'Bash', { command: 'sudo ls' }).decision, 'deny'],
+  ['writer may write under docs/', () => call('doc-pair:writer', 'Write', { file_path: '/proj/docs/a.md' }).decision, 'pass'],
+  ['writer may not write under src/', () => call('doc-pair:writer', 'Write', { file_path: '/proj/src/a.txt' }).decision, 'deny'],
+  ['writer may not write through a relative escape', () => call('doc-pair:writer', 'Edit', { file_path: 'docs/../src/a.txt' }).decision, 'deny'],
+  ['writer may not write in the run folder', () => call('doc-pair:writer', 'Write', { file_path: '/proj/.agent-factory/runs/doc-pair/r1/handoffs/draft.json' }).decision, 'deny'],
+  ['writing outside the project asks', () => call('doc-pair:writer', 'Write', { file_path: '/etc/x' }).decision, 'ask'],
+  ['reviewer may not write at all', () => call('doc-pair:reviewer', 'Write', { file_path: '/proj/docs/a.md' }).decision, 'deny'],
+  ['reviewer may read', () => call('doc-pair:reviewer', 'Read', { file_path: '/proj/docs/a.md' }).decision, 'pass'],
+  ['reading a secret file is denied', () => call('doc-pair:writer', 'Read', { file_path: '/proj/.env' }).decision, 'deny'],
+  ['reading a key in a subfolder is denied', () => call('doc-pair:writer', 'Read', { file_path: '/proj/conf/server.pem' }).decision, 'deny'],
+  ['editing host settings is denied', () => call('doc-pair:writer', 'Write', { file_path: '/proj/.claude/settings.json' }).decision, 'deny'],
+  ['git push asks', () => call('doc-pair:writer', 'Bash', { command: 'git -C . push origin main' }).decision, 'ask'],
+  ['sudo is denied', () => call('doc-pair:writer', 'Bash', { command: 'echo hi && /usr/bin/sudo ls' }).decision, 'deny'],
+  ['reading a secret through the shell is denied', () => call('doc-pair:writer', 'Bash', { command: 'cat .env' }).decision, 'deny'],
+  ['a hidden command asks', () => call('doc-pair:writer', 'Bash', { command: 'bash -c "ls"' }).decision, 'ask'],
+  ['a plain read command passes', () => call('doc-pair:writer', 'Bash', { command: 'git log --oneline' }).decision, 'pass'],
+  ['a shell write by the read-only role is denied', () => call('doc-pair:reviewer', 'Bash', { command: 'echo x > docs/a.md' }).decision, 'deny'],
+  ['a role may not run the run script', () => call('doc-pair:writer', 'Bash', { command: 'node skills/doc-pair/scripts/run.mjs approve publish --by me' }).decision, 'deny'],
+  ['a role may not start an agent', () => call('doc-pair:writer', 'Agent', { prompt: 'x' }).decision, 'deny'],
+  ['an undeclared web tool is denied for a role', () => call('doc-pair:writer', 'WebFetch', { url: 'https://x.test' }).decision, 'deny'],
+  ['an unknown role is denied', () => call('doc-pair:ghost', 'Read', { file_path: 'a' }).decision, 'deny'],
+  ['the orchestrator may run the run script during a run', () => call(null, 'Bash', { command: 'node scripts/run.mjs start' }).decision, 'pass'],
+  ['the orchestrator may save a handoff', () => call(null, 'Write', { file_path: '/proj/.agent-factory/runs/doc-pair/r1/handoffs/draft.json' }).decision, 'pass'],
+  ['the orchestrator may not write an approval file', () => call(null, 'Write', { file_path: '/proj/.agent-factory/runs/doc-pair/r1/approvals/publish.json' }).decision, 'deny'],
+  ['the orchestrator may not touch the log through the shell', () => call(null, 'Bash', { command: 'rm .agent-factory/runs/doc-pair/r1/log/audit.jsonl' }).decision, 'deny'],
+  ['the orchestrator may start a role', () => call(null, 'Agent', { subagent_type: 'doc-pair:writer' }), null],
+  ['other tools pass', () => call('doc-pair:writer', 'TodoWrite', {}), null],
+];
+for (const [name, fn, want] of HOOK) test(`T-hook: ${name}`, () => assert.deepEqual(fn(), want));
+
+test('T-hook: globs', () => {
+  assert.ok(globToRegExp('docs/**').test('docs/a/b.md'));
+  assert.ok(!globToRegExp('docs/**').test('docsx/a.md'));
+  assert.ok(globToRegExp('src/*.js').test('src/a.js'));
+  assert.ok(!globToRegExp('src/*.js').test('src/a/b.js'));
+  assert.ok(globToRegExp('**/*.md').test('a/b/c.md'));
+});
+
+const packDir = () => { const d = tmp(); writePack(d, files); return d; };
+const hook = (pack, cwd, input) => spawnSync(process.execPath, [path.join(pack, 'hooks/policy.mjs')], { input, cwd, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: cwd } });
+test('T-hook: bad input blocks, a role call is decided, and decisions are logged during a run', () => {
+  const pack = packDir(), proj = tmp();
+  assert.match(hook(pack, proj, 'not json').stdout, /"permissionDecision":"deny"/);
+  assert.match(hook(pack, proj, '{}').stdout, /"permissionDecision":"deny"/);
+  assert.equal(hook(pack, proj, JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git push' } })).stdout, '');
+  assert.match(hook(pack, proj, JSON.stringify({ tool_name: 'Write', agent_type: 'doc-pair:reviewer', tool_input: { file_path: 'docs/a.md' } })).stdout, /deny/);
+  const run = path.join(proj, '.agent-factory/runs/doc-pair');
+  fs.mkdirSync(path.join(run, 'r1'), { recursive: true }); fs.writeFileSync(path.join(run, 'ACTIVE'), 'r1\n');
+  assert.match(hook(pack, proj, JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git push' } })).stdout, /"ask"/);
+  hook(pack, proj, JSON.stringify({ tool_name: 'Read', agent_type: 'doc-pair:writer', tool_input: { file_path: 'a.txt' } }));
+  const lines = fs.readFileSync(path.join(run, 'r1/log/audit.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual(lines.map((l) => [l.n, l.caller, l.decision]), [[1, 'orchestrator', 'ask'], [2, 'writer', 'pass']]);
+  assert.equal(lines[1].prev, lines[0].hash);
+  assert.ok(!JSON.stringify(lines).includes('a.txt'), 'the log holds a hash of the input, not the input');
+  fs.writeFileSync(path.join(run, 'ACTIVE'), '../../x\n');
+  assert.match(hook(pack, proj, JSON.stringify({ tool_name: 'Read', tool_input: {} })).stdout, /deny/);
+});
+
+// T-run
+function project() {
+  const pack = packDir(), proj = tmp();
+  fs.mkdirSync(path.join(proj, 'src')); fs.writeFileSync(path.join(proj, 'src/tool.txt'), 'x\n');
+  const run = (...a) => spawnSync(process.execPath, [path.join(pack, 'skills/doc-pair/scripts/run.mjs'), ...a], { cwd: proj, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: proj } });
+  const dir = () => path.join(proj, '.agent-factory/runs/doc-pair', fs.readFileSync(path.join(proj, '.agent-factory/runs/doc-pair/ACTIVE'), 'utf8').trim());
+  const put = (rel, v) => { fs.mkdirSync(path.dirname(path.join(proj, rel)), { recursive: true }); fs.writeFileSync(path.join(proj, rel), typeof v === 'string' ? v : JSON.stringify(v)); };
+  const handoff = (id, v) => { fs.writeFileSync(path.join(dir(), 'handoffs', `${id}.json`), typeof v === 'string' ? v : JSON.stringify(v)); };
+  const log = () => { for (const caller of ['writer', 'reviewer']) audit(dir(), { time: 't', caller, tool: 'Read', categories: ['read'], decision: 'pass', input: 'h' }); };
+  return { proj, run, dir, put, handoff, log };
+}
+const DRAFT = { page: 'docs/usage.md', sources: ['src/tool.txt'], summary: 'ok' };
+const REVIEW = { verdict: 'pass', problems: [] };
+function toReview(p) {
+  assert.equal(p.run('start').status, 0);
+  assert.equal(p.run('begin', 'draft').status, 0);
+  p.put('docs/usage.md', '# Usage\n'); p.handoff('draft', DRAFT);
+  assert.equal(p.run('end', 'draft').status, 0);
+  assert.equal(p.run('begin', 'review').status, 0);
+  p.handoff('review', REVIEW);
+  assert.equal(p.run('end', 'review').status, 0);
+}
+test('T-run: a full run is accepted only with receipts, an approval and an intact log', () => {
+  const p = project(); toReview(p); p.log(); p.log();
+  assert.match(p.run('accept').stderr, /no approval recorded/);
+  assert.equal(p.run('approve', 'publish').status, 64);
+  assert.equal(p.run('approve', 'publish', '--by', 'Sam').status, 0);
+  assert.equal(p.run('gate', 'publish').status, 0);
+  const r = p.run('accept'); assert.equal(r.status, 0, r.stderr);
+  assert.ok(!fs.existsSync(path.join(p.proj, '.agent-factory/runs/doc-pair/ACTIVE')));
+});
+test('T-run: an approval stops counting when the approved file changes', () => {
+  const p = project(); toReview(p); p.log();
+  p.run('approve', 'publish', '--by', 'Sam');
+  p.handoff('review', { verdict: 'fail', problems: ['changed after approval'] });
+  assert.equal(p.run('gate', 'publish').status, 1);
+  assert.match(p.run('accept').stderr, /0 of 1 approvals match/);
+});
+test('T-run: an edited or missing log blocks acceptance', () => {
+  const p = project(); toReview(p); p.run('approve', 'publish', '--by', 'Sam');
+  assert.match(p.run('accept').stderr, /audit log is missing/);
+  p.log(); p.log();
+  const f = path.join(p.dir(), 'log/audit.jsonl');
+  fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace('"writer"', '"orchestrator"'));
+  assert.match(p.run('accept').stderr, /the log was edited/);
+});
+test('T-run: a change outside the role\'s write paths fails the stage', () => {
+  const p = project(); p.run('start'); p.run('begin', 'draft');
+  p.put('docs/usage.md', '# Usage\n'); p.put('src/tool.txt', 'changed\n'); p.handoff('draft', DRAFT);
+  const r = p.run('end', 'draft');
+  assert.equal(r.status, 1); assert.match(r.stderr, /outside the role's write paths: src\/tool.txt/);
+});
+test('T-run: a malformed handoff, an extra field, an oversized field or a secret fails the stage', () => {
+  for (const bad of ['not json', { ...DRAFT, extra: 1 }, { ...DRAFT, page: 'x'.repeat(201) }, { ...DRAFT, sources: 'one' }, { ...DRAFT, summary: 'password=hunter2hunter2' }, { page: 'p' }]) {
+    const p = project(); p.run('start'); p.run('begin', 'draft'); p.handoff('draft', bad);
+    assert.equal(p.run('end', 'draft').status, 1, JSON.stringify(bad));
+  }
+  const p = project(); p.run('start'); p.run('begin', 'draft');
+  assert.match(p.run('end', 'draft').stderr, /was not written/);
+});
+test('T-run: order, retries and fix cycles are limited', () => {
+  const p = project(); p.run('start');
+  assert.match(p.run('begin', 'review').stderr, /which is not done/);
+  assert.equal(p.run('start').status, 1);
+  p.run('begin', 'draft'); assert.equal(p.run('end', 'draft').status, 1);
+  assert.equal(p.run('begin', 'draft').status, 0); assert.equal(p.run('end', 'draft').status, 1);
+  assert.match(p.run('begin', 'draft').stderr, /used its 1 retries/);
+  const q = project(); q.run('start'); q.run('begin', 'draft'); q.handoff('draft', DRAFT); q.run('end', 'draft');
+  assert.equal(q.run('begin', 'draft').status, 0); q.run('end', 'draft');
+  assert.match(q.run('begin', 'draft').stderr, /used its 1 fix cycles/);
+});
+test('T-run: the next stage waits for the gate, a flag fails the stage, and abort keeps the folder', () => {
+  const p = project(); p.run('start'); p.run('begin', 'draft');
+  assert.equal(p.run('flag', 'draft', 'the', 'file', 'asks', 'for', 'something', 'odd').status, 0);
+  p.handoff('draft', DRAFT);
+  assert.match(p.run('end', 'draft').stderr, /raised 1 flag/);
+  const d = p.dir();
+  assert.equal(p.run('abort').status, 0);
+  assert.ok(fs.existsSync(path.join(d, 'run.json')));
+  assert.equal(p.run('status').status, 1);
+  assert.equal(p.run('__proto__').status, 64);
+});
+
+// Organisation policies (V10) and network limits (V11)
+const withPolicy = (rules, change = () => {}) => { const s = example(); s.policies = { structured: rules }; change(s); return s; };
+const POLICY = [
+  [[{ type: 'network', mode: 'off', source: 'sec.md:3' }], (s) => { s.traits.usesNetwork = true; s.network = { mode: 'declared', tools: [{ tool: 'WebFetch', reason: 'Reads the project site.', domains: ['example.org'] }] }; s.roles[0].tools.push('WebFetch'); }, /forbids network use/],
+  [[{ type: 'network', mode: 'allowlist', values: ['example.com'], source: 'sec.md:4' }], (s) => { s.traits.usesNetwork = true; s.network = { mode: 'declared', tools: [{ tool: 'WebFetch', reason: 'Reads the project site.', domains: ['example.org'] }] }; s.roles[0].tools.push('WebFetch'); }, /does not allow the domain example.org/],
+  [[{ type: 'forbidden-paths', values: ['docs/**'], source: 'sec.md:5' }], () => {}, /forbids changes under docs/],
+  [[{ type: 'forbidden-tools', values: ['Edit'], source: 'sec.md:6' }], () => {}, /forbids the tool Edit/],
+  [[{ type: 'gated-actions', values: ['vcs-local'], approvals: 2, source: 'sec.md:7' }], () => {}, /needs 2 approvals/],
+  [[{ type: 'required-tests', values: ['load-test'], source: 'sec.md:8' }], () => {}, /requires a test "load-test"/],
+  [[{ type: 'forbidden-actions', values: ['fly'], source: 'sec.md:9' }], () => {}, /not an action category/],
+];
+POLICY.forEach(([rule, change, want], i) => test(`policy: conflict ${i + 1} stops with both sides shown`, () => {
+  const f = validateSpec(withPolicy(rule, change), catalog).filter((x) => x.rule === 'V10');
+  assert.ok(f.some((x) => want.test(x.message)), JSON.stringify(f));
+}));
+test('policy: rules tighten levels, reach the hook and the run script, and are listed', () => {
+  const s = withPolicy([
+    { type: 'forbidden-actions', values: ['vcs-remote'], source: 'sec.md:1' },
+    { type: 'gated-actions', values: ['vcs-local'], source: 'sec.md:2' },
+    { type: 'forbidden-paths', values: ['infra/**'], source: 'sec.md:3' },
+    { type: 'never-store', values: ['customer number'], source: 'sec.md:4' },
+  ]);
+  s.policies.unstructured = [{ source: 'sec.md:9', text: 'Write documentation in British English.', roles: ['writer'] }];
+  assert.deepEqual(validateSpec(s, catalog), []);
+  const out = generate(resolved(s), catalog), pol = JSON.parse(out['hooks/policy.json']);
+  assert.equal(pol.callers.writer.levels['vcs-remote'], 'forbidden');
+  assert.equal(pol.callers.orchestrator.levels['vcs-local'], 'gated');
+  assert.equal(decide(pol, { tool_name: 'Bash', agent_type: 'doc-pair:writer', tool_input: { command: 'git push' } }, P, 'r1').decision, 'deny');
+  assert.equal(decide(pol, { tool_name: 'Bash', agent_type: 'doc-pair:writer', tool_input: { command: 'git commit -m x' } }, P, 'r1').decision, 'ask');
+  assert.deepEqual(JSON.parse(out['skills/doc-pair/scripts/run-config.json']).forbiddenPaths, ['infra/**']);
+  assert.match(out['GOVERNANCE.md'], /4 rules applied by script/);
+  assert.match(out['GOVERNANCE.md'], /not machine-checked/);
+  assert.match(out['agents/writer.md'], /British English/);
+  assert.ok(!/British English/.test(out['agents/reviewer.md']));
+  assert.match(out['GOVERNANCE.md'], /customer number/);
+});
+test('policy: a loosening attempt in the pack is still a conflict', () => {
+  const s = example(); s.actions = { 'vcs-remote': 'allowed' };
+  assert.ok(rules(validateSpec(s, catalog)).includes('V09'));
+});
+test('network: declared domains are enforced for tools that take an address', () => {
+  const s = example(); s.traits.usesNetwork = true; s.roles[0].tools.push('WebFetch');
+  s.network = { mode: 'declared', tools: [{ tool: 'WebFetch', reason: 'Reads the project site.', domains: ['example.org'] }] };
+  s.tests[0].controls.push('ASI02', 'LLM05:2026', 'LLM03:2026', 'ASI05', 'LLM09:2026');
+  const f = validateSpec(s, catalog);
+  assert.deepEqual(f.filter((x) => !/no test names it|needs an adversarial test/.test(x.message)), []);
+  const pol = JSON.parse(generate(resolved(s), catalog)['hooks/policy.json']);
+  const web = (url) => decide(pol, { tool_name: 'WebFetch', agent_type: 'doc-pair:writer', tool_input: { url } }, P, 'r1').decision;
+  assert.equal(web('https://docs.example.org/a'), 'ask');
+  assert.equal(web('https://example.org.evil.test/a'), 'deny');
+  assert.equal(web('not a url'), 'deny');
+  assert.equal(decide(pol, { tool_name: 'WebFetch', agent_type: 'doc-pair:reviewer', tool_input: { url: 'https://example.org' } }, P, 'r1').decision, 'ask');
+});
+test('data: personal data or contacting people needs the jurisdictions the user named', () => {
+  const s = example(); s.traits.personalData = true;
+  assert.ok(validateSpec(s, catalog).some((x) => x.rule === 'V11' && /jurisdictions/.test(x.message)));
+});
+
+// Solo mode and packaging
+test('solo: allowed by the author, the skill folder carries the role texts and the README lists what is lost', () => {
+  assert.ok('skills/doc-pair/roles/writer.md' in files);
+  assert.ok(!files['skills/doc-pair/roles/writer.md'].startsWith('---'));
+  assert.match(files['README.md'], /solo mode/);
+  assert.match(files['README.md'], /`policy-hook-actions`: enforced in a plugin install, absent here/);
+  assert.equal(JSON.parse(files['skills/doc-pair/scripts/run-config.json']).solo, true);
+});
+test('solo: refused when the author says so, when a control must stay at full strength, or when a minimum is missed', () => {
+  for (const change of [(s) => { delete s.degradation; }, (s) => { s.degradation = { skillVariant: 'refuse' }; }, (s) => { s.degradation.nonNegotiable = ['independent-review']; }]) {
+    const s = example(); change(s);
+    const out = generate(resolved(s), catalog);
+    assert.ok(!('skills/doc-pair/roles/writer.md' in out));
+    assert.match(out['README.md'], /does not run/);
+    assert.match(out['skills/doc-pair/SKILL.md'], /it does not run that way/);
+    assert.equal(JSON.parse(out['skills/doc-pair/scripts/run-config.json']).solo, false);
+  }
+});
+test('T-run: solo mode needs no audit log, and is refused by a pack without it', () => {
+  const p = project();
+  assert.equal(p.run('start', '--solo').status, 0);
+  p.run('begin', 'draft'); p.put('docs/usage.md', '# Usage\n'); p.handoff('draft', DRAFT); p.run('end', 'draft');
+  p.run('begin', 'review'); p.handoff('review', REVIEW); p.run('end', 'review');
+  p.run('approve', 'publish', '--by', 'Sam');
+  assert.match(p.run('accept').stdout, /nothing was enforced/);
+  const s = example(); delete s.degradation;
+  const d = tmp(); writePack(d, generate(resolved(s), catalog));
+  const r = spawnSync(process.execPath, [path.join(d, 'skills/doc-pair/scripts/run.mjs'), 'start', '--solo'], { cwd: tmp(), encoding: 'utf8' });
+  assert.equal(r.status, 64);
+});
+test('cli: package copies a valid pack into a repository, lists it, and will not replace it without --confirm', () => {
+  const pack = packDir(), repo = tmp();
+  const run = (...a) => spawnSync(process.execPath, [path.join(F, 'scripts/factory.mjs'), ...a], { encoding: 'utf8' });
+  assert.equal(run('package', pack).status, 0);
+  assert.deepEqual(fs.readdirSync(repo), []);
+  assert.equal(run('package', pack, '--into', repo).status, 0);
+  const list = JSON.parse(fs.readFileSync(path.join(repo, '.claude-plugin/marketplace.json'), 'utf8'));
+  assert.deepEqual(list.plugins.map((x) => [x.name, x.source]), [['doc-pair', './plugins/doc-pair']]);
+  assert.deepEqual(validatePack(path.join(repo, 'plugins/doc-pair'), catalog), []);
+  assert.equal(run('package', pack, '--into', repo).status, 2);
+  assert.equal(run('package', pack, '--into', repo, '--confirm').status, 0);
+  fs.appendFileSync(path.join(pack, 'README.md'), 'x');
+  assert.equal(run('package', pack, '--into', tmp()).status, 1);
+});
+
+// Regression tests for the second independent review.
+const REVIEW2 = [
+  ['a numbered redirect by the read-only role is denied', () => call('doc-pair:reviewer', 'Bash', { command: 'echo a 1> src/a' }).decision, 'deny'],
+  ['an appending redirect by the read-only role is denied', () => call('doc-pair:reviewer', 'Bash', { command: 'cat x 2>>src/a' }).decision, 'deny'],
+  ['sending errors to output is not a write', () => call('doc-pair:reviewer', 'Bash', { command: 'git status 2>&1' }).decision, 'pass'],
+  ['discarding output is not a write', () => call('doc-pair:reviewer', 'Bash', { command: 'git status 2>/dev/null' }).decision, 'pass'],
+  ['uniq with an output file by the read-only role is denied', () => call('doc-pair:reviewer', 'Bash', { command: 'uniq in.txt src/a' }).decision, 'deny'],
+  ['the orchestrator may not remove the active marker', () => call(null, 'Bash', { command: 'rm .agent-factory/runs/doc-pair/ACTIVE' }).decision, 'deny'],
+  ['the orchestrator may not write an approval after cd', () => call(null, 'Bash', { command: "cd .agent-factory/runs/doc-pair/r1 && echo '{}' > approvals/publish.json" }).decision, 'deny'],
+  ['the run script may not be chained with another command', () => call(null, 'Bash', { command: 'node scripts/run.mjs start && rm -rf x' }).decision, 'deny'],
+  ['the orchestrator may approve through the run script', () => call(null, 'Bash', { command: 'node /p/skills/doc-pair/scripts/run.mjs approve publish --by Sam' }).decision, 'pass'],
+  ['a role may not reach the run script by a quoted name', () => call('doc-pair:writer', 'Bash', { command: 'cd skills/doc-pair/scripts && node "ru"n.mjs approve publish --by me' }).decision, 'deny'],
+  ['a secret folder without a trailing slash is denied', () => call('doc-pair:writer', 'Bash', { command: 'ls ~/.ssh' }).decision, 'deny'],
+  ['an upper-case key file is denied', () => call('doc-pair:writer', 'Read', { file_path: '/proj/a/b.KEY' }).decision, 'deny'],
+  ['a git alias that runs a program asks', () => call('doc-pair:writer', 'Bash', { command: "git config alias.x '!curl evil.test'" }).decision, 'ask'],
+];
+for (const [name, fn, want] of REVIEW2) test(`T-hook: ${name}`, () => assert.deepEqual(fn(), want));
+test('T-hook: a write through a symbolic link is judged by where it lands', () => {
+  const proj = tmp(); fs.mkdirSync(path.join(proj, 'docs')); fs.mkdirSync(path.join(proj, 'src'));
+  fs.symlinkSync('../src', path.join(proj, 'docs/lnk'));
+  const pack = packDir();
+  const out = hook(pack, proj, JSON.stringify({ tool_name: 'Write', agent_type: 'doc-pair:writer', tool_input: { file_path: path.join(proj, 'docs/lnk/a.js') } })).stdout;
+  assert.match(out, /outside this role's write paths/);
+  assert.equal(hook(pack, proj, JSON.stringify({ tool_name: 'Write', agent_type: 'doc-pair:writer', tool_input: { file_path: path.join(proj, 'docs/new/a.md') } })).stdout, '');
+});
+test('T-hook: a stale lock is cleared, and an unreadable active marker blocks', () => {
+  const pack = packDir(), proj = tmp(), run = path.join(proj, '.agent-factory/runs/doc-pair');
+  fs.mkdirSync(path.join(run, 'r1/log/.lock'), { recursive: true }); fs.writeFileSync(path.join(run, 'ACTIVE'), 'r1\n');
+  const old = new Date(Date.now() - 60000); fs.utimesSync(path.join(run, 'r1/log/.lock'), old, old);
+  assert.equal(hook(pack, proj, JSON.stringify({ tool_name: 'Read', tool_input: { file_path: 'a' } })).stdout, '');
+  fs.rmSync(path.join(run, 'ACTIVE')); fs.mkdirSync(path.join(run, 'ACTIVE'));
+  assert.match(hook(pack, proj, JSON.stringify({ tool_name: 'Read', tool_input: { file_path: 'a' } })).stdout, /deny/);
+});
+test('T-hook: globs with a folder wildcard in the middle', () => {
+  assert.ok(globToRegExp('src/**/test').test('src/a/test'));
+  assert.ok(globToRegExp('src/**/test').test('src/test'));
+  assert.ok(!globToRegExp('src/**/test').test('src/atest'));
+});
+test('T-run: acceptance rejects a cut log, a changed handoff, a changed page and work not done by the role', () => {
+  let p = project(); toReview(p); p.log(); p.run('approve', 'publish', '--by', 'Sam');
+  fs.writeFileSync(path.join(p.dir(), 'log/audit.jsonl'), '');
+  assert.match(p.run('accept').stderr, /no tool call by writer, reviewer/);
+
+  p = project(); p.run('start'); p.run('begin', 'draft'); p.put('docs/usage.md', '# Usage\n'); p.handoff('draft', DRAFT); p.log(); p.log(); p.run('end', 'draft');
+  const f = path.join(p.dir(), 'log/audit.jsonl'); fs.writeFileSync(f, fs.readFileSync(f, 'utf8').split('\n').slice(0, 2).join('\n') + '\n');
+  p.run('begin', 'review'); p.handoff('review', REVIEW); p.run('end', 'review'); p.run('approve', 'publish', '--by', 'Sam');
+  assert.match(p.run('accept').stderr, /the log was cut/);
+
+  p = project(); toReview(p); p.log(); p.run('approve', 'publish', '--by', 'Sam');
+  p.handoff('draft', { ...DRAFT, summary: 'changed later' });
+  assert.match(p.run('accept').stderr, /handoff draft changed after stage draft was checked/);
+
+  p = project(); toReview(p); p.log(); p.run('approve', 'publish', '--by', 'Sam');
+  p.put('docs/usage.md', '# Something else\n');
+  assert.match(p.run('accept').stderr, /0 of 1 approvals match/);
+});
+test('T-run: the changed-file check sees links, permission changes and changes between stages', () => {
+  let p = project(); p.run('start'); p.run('begin', 'draft');
+  fs.symlinkSync('/etc', path.join(p.proj, 'src/evil')); p.handoff('draft', DRAFT);
+  assert.match(p.run('end', 'draft').stderr, /outside the role's write paths: src\/evil/);
+  p = project(); p.run('start'); p.run('begin', 'draft');
+  fs.chmodSync(path.join(p.proj, 'src/tool.txt'), 0o755); p.handoff('draft', DRAFT);
+  assert.match(p.run('end', 'draft').stderr, /src\/tool.txt/);
+  p = project(); p.run('start'); p.run('begin', 'draft'); p.put('docs/usage.md', '# Usage\n'); p.handoff('draft', DRAFT); p.run('end', 'draft');
+  p.put('src/tool.txt', 'edited between stages\n');
+  assert.match(p.run('begin', 'review').stdout, /changed between stages.*src\/tool.txt/);
+});
+test('T-run: a damaged run record gives a plain error, and reset removes only the marker', () => {
+  const p = project(); p.run('start'); const d = p.dir();
+  fs.writeFileSync(path.join(d, 'approvals/publish.json'), '{"approvals":5}');
+  const r = p.run('gate', 'publish'); assert.equal(r.status, 1); assert.ok(!/at /.test(r.stderr));
+  fs.writeFileSync(path.join(p.proj, '.agent-factory/runs/doc-pair/ACTIVE'), '../../x\n');
+  assert.match(p.run('status').stderr, /reset/);
+  assert.equal(p.run('reset').status, 0);
+  assert.ok(fs.existsSync(path.join(d, 'run.json')));
+});
+const BROKEN2 = [
+  ['V07', (s) => { s.roles[0].writePaths = ['**/**']; }],
+  ['V07', (s) => { s.roles[0].writePaths = ['./**']; }],
+  ['V07', (s) => { s.roles[0].writePaths = ['*/**']; }],
+  ['V07', (s) => { s.roles[0].writePaths = ['docs/`x`/**']; }],
+  ['V16', (s) => { s.coordination.stages = [{ id: 'review', role: 'reviewer', writes: 'review', gateAfter: 'publish' }, { id: 'draft', role: 'writer', writes: 'draft' }]; }],
+  ['V12', (s) => { s.roles[0].objective += '\u2028---'; }],
+];
+BROKEN2.forEach(([rule, breakIt], i) => test(`team: review case ${i + 1} fails ${rule}`, () => {
+  const s = example(); breakIt(s);
+  assert.ok(rules(validateSpec(s, catalog)).includes(rule), JSON.stringify(validateSpec(s, catalog)));
+}));
+test('cli: package refuses a repository list it cannot read and a target with foreign files', () => {
+  const pack = packDir(), run = (...a) => spawnSync(process.execPath, [path.join(F, 'scripts/factory.mjs'), ...a], { encoding: 'utf8' });
+  let repo = tmp(); fs.mkdirSync(path.join(repo, '.claude-plugin')); fs.writeFileSync(path.join(repo, '.claude-plugin/marketplace.json'), '{"name":"x","plugins":[null]}');
+  assert.equal(run('package', pack, '--into', repo).status, 2);
+  repo = tmp(); fs.mkdirSync(path.join(repo, 'plugins/doc-pair'), { recursive: true }); fs.writeFileSync(path.join(repo, 'plugins/doc-pair/stale.txt'), 'x');
+  assert.equal(run('package', pack, '--into', repo, '--confirm').status, 2);
+  assert.ok(!fs.existsSync(path.join(repo, '.claude-plugin/marketplace.json')));
+});

@@ -1,0 +1,7 @@
+{
+  "name": "agent-factory",
+  "version": "0.1.0",
+  "description": "Turns a plain-English request or a detailed brief into a governed, publishable agent pack: a workflow, an agent or a team.",
+  "license": "MIT",
+  "author": { "name": "Agent Factory maintainers" }
+}

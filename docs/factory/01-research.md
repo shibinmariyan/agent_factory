@@ -1,6 +1,6 @@
 # Phase 1 research report
 
-**Date:** 2026-12-07 · **Status:** awaiting owner approval (gate 1) · **Writes made:** this file, `docs/decisions.md`, `docs/references.md`. No code.
+**Date:** 2026-12-07 · **Status:** approved by the owner on 2026-12-07 (proceed on the recommended options). U1–U3 were later resolved by experiment: see `02-design.md` section 1. · **Writes made:** this file, `docs/decisions.md`, `docs/references.md`. No code.
 
 This report stands on its own. A new session can continue from it together with `CLAUDE.md` and `docs/decisions.md`.
 

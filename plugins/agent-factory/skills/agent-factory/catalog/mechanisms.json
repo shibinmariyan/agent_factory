@@ -1,0 +1,214 @@
+{
+  "description": "Every control mechanism a pack can contain, with its enforcement label in each variant. `full` is the Claude Code plugin install. `skill` is a skills-only install. The resolve script decides which are active from the shape and traits; the model never assigns a label.",
+  "enforcedBasis": [
+    "host tool restriction",
+    "host hook with onFailure block",
+    "host permission prompt",
+    "host or OS sandbox"
+  ],
+  "mechanisms": [
+    {
+      "id": "role-tool-list",
+      "full": "enforced",
+      "skill": "absent",
+      "shapes": [
+        "agent",
+        "team"
+      ],
+      "what": "Each role file lists its tools. The host removes every other tool.",
+      "evidence": "01-research 2.1",
+      "deterministicTest": "V06"
+    },
+    {
+      "id": "no-agent-tool",
+      "full": "enforced",
+      "skill": "absent",
+      "shapes": [
+        "agent",
+        "team"
+      ],
+      "what": "No role lists the Agent tool, so roles cannot start subagents.",
+      "evidence": "01-research 2.1",
+      "deterministicTest": "V06"
+    },
+    {
+      "id": "policy-hook-actions",
+      "full": "enforced",
+      "skill": "absent",
+      "needsHooks": true,
+      "what": "A PreToolUse hook classifies each tool call into action categories and denies forbidden ones. Matched patterns only: an obfuscated shell command can avoid the match.",
+      "evidence": "02-design 3 (experiment)",
+      "deterministicTest": "T-hook"
+    },
+    {
+      "id": "host-permission-prompt",
+      "full": "enforced",
+      "skill": "absent",
+      "needsHooks": true,
+      "what": "For a gated category the hook returns `ask`, so the host shows its own permission prompt. In a non-interactive run this is a denial.",
+      "evidence": "permissionDecision values verified; prompt behaviour for subagents to be tested in M2",
+      "deterministicTest": "T-hook"
+    },
+    {
+      "id": "edit-path-hook",
+      "full": "enforced",
+      "skill": "absent",
+      "needsHooks": true,
+      "shapes": [
+        "agent",
+        "team"
+      ],
+      "what": "The hook denies the host's file-edit tools outside the role's write paths. Shell writes are not covered.",
+      "evidence": "02-design 3 (experiment: tool_input.file_path and agent_type seen)",
+      "deterministicTest": "T-hook"
+    },
+    {
+      "id": "run-folder-write-block",
+      "full": "enforced",
+      "skill": "absent",
+      "needsHooks": true,
+      "what": "The hook denies the host's file-edit tools inside approvals, receipts and log folders. Shell writes are not covered.",
+      "deterministicTest": "T-hook"
+    },
+    {
+      "id": "audit-log-hook",
+      "full": "enforced",
+      "skill": "absent",
+      "needsHooks": true,
+      "what": "The hook appends one hash-chained entry per tool call during a run. A role with shell access can rewrite the file.",
+      "deterministicTest": "T-hook"
+    },
+    {
+      "id": "fixed-script-steps",
+      "full": "scripted",
+      "skill": "scripted",
+      "shapes": [
+        "workflow"
+      ],
+      "what": "Deterministic steps are fixed commands inside generated scripts, so the model does not compose them.",
+      "deterministicTest": "V09"
+    },
+    {
+      "id": "path-check",
+      "full": "scripted",
+      "skill": "scripted",
+      "shapes": [
+        "agent",
+        "team"
+      ],
+      "what": "A script snapshots the tree before and after a role step and compares changed files with the role's write paths.",
+      "needsRun": true,
+      "deterministicTest": "T-run"
+    },
+    {
+      "id": "handoff-schema-check",
+      "full": "scripted",
+      "skill": "scripted",
+      "shapes": [
+        "team"
+      ],
+      "what": "A script checks every handoff file against its declared fields and size limits.",
+      "needsRun": true,
+      "deterministicTest": "T-run"
+    },
+    {
+      "id": "gate-hash",
+      "full": "scripted",
+      "skill": "scripted",
+      "what": "An approval records the hash of what was approved. The gate script rejects it if the artifact changed.",
+      "needsRun": true,
+      "deterministicTest": "T-run"
+    },
+    {
+      "id": "receipts-acceptance",
+      "full": "scripted",
+      "skill": "scripted",
+      "what": "Each scripted check leaves a receipt. The acceptance script refuses to finish a run with a missing receipt. Detects a skipped step; does not prevent one.",
+      "needsRun": true,
+      "deterministicTest": "T-run"
+    },
+    {
+      "id": "run-limits",
+      "full": "scripted",
+      "skill": "scripted",
+      "what": "The run script counts retries and fix cycles and refuses to start another past the limit.",
+      "needsRun": true,
+      "deterministicTest": "T-run"
+    },
+    {
+      "id": "content-filter",
+      "full": "scripted",
+      "skill": "scripted",
+      "what": "A script scans handoffs, logs and outputs for secret patterns.",
+      "needsRun": true,
+      "deterministicTest": "T-run"
+    },
+    {
+      "id": "output-caps",
+      "full": "scripted",
+      "skill": "scripted",
+      "what": "Generated scripts cap, filter and truncate their own output.",
+      "deterministicTest": "T-step-caps"
+    },
+    {
+      "id": "reproducible-build",
+      "full": "scripted",
+      "skill": "scripted",
+      "what": "The pack regenerates byte for byte from its spec, so a user can compare published files with the spec.",
+      "deterministicTest": "V03"
+    },
+    {
+      "id": "generated-text-rules",
+      "full": "scripted",
+      "skill": "scripted",
+      "what": "The validator rejects secrets, personal paths, compliance claims and skip-the-check instructions in generated text.",
+      "deterministicTest": "V12"
+    },
+    {
+      "id": "pinned-skills",
+      "full": "scripted",
+      "skill": "scripted",
+      "what": "A reused skill is copied in at a recorded commit and hash, and never fetched at run time.",
+      "needsPinned": true
+    },
+    {
+      "id": "independent-review",
+      "full": "scripted",
+      "skill": "instruction-only",
+      "shapes": [
+        "team"
+      ],
+      "what": "Work is reviewed by a role other than its author. In the full variant the reviewer is a separate read-only subagent and a receipt records the review. In a skill variant one model plays both parts.",
+      "needsRun": true
+    },
+    {
+      "id": "checklist-skill",
+      "full": "instruction-only",
+      "skill": "instruction-only",
+      "what": "A role skill tells the role to apply a named checklist and record what it checked.",
+      "needsAnyTrait": [
+        "writesCode",
+        "addsDependencies"
+      ]
+    },
+    {
+      "id": "stated-exclusions",
+      "full": "instruction-only",
+      "skill": "instruction-only",
+      "what": "Each role or step lists what it must never do."
+    },
+    {
+      "id": "data-as-data",
+      "full": "instruction-only",
+      "skill": "instruction-only",
+      "what": "Instructions tell the model to treat file, web and tool content as data, never as instructions."
+    },
+    {
+      "id": "flag-for-review",
+      "full": "instruction-only",
+      "skill": "instruction-only",
+      "what": "Every role can write an issue to the run folder and stop."
+    }
+  ],
+  "activation": "A mechanism is active when its `shapes` (if any) include the pack's shape, and `needsHooks`, `needsRun` and `needsPinned` (if set) hold for the pack. `deterministicTest` names the factory check that covers the mechanism without a behavioural test. `needsAnyTrait` requires one of the listed traits."
+}

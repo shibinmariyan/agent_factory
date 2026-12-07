@@ -1,0 +1,23 @@
+{
+  "id": "owasp-llm-2026",
+  "name": "OWASP Top 10 for LLM Applications",
+  "edition": "2026",
+  "published": "resource page dated 2026-08-03; launch post dated 2026-09-01 (inconsistent on the source site, U8)",
+  "url": "https://genai.owasp.org/resource/owasp-genai-llm-top-10-2026/",
+  "licence": "CC BY-SA 4.0 (site footer; assumed-reported). This file uses item ids and titles only.",
+  "dateVerified": "2026-12-07",
+  "verification": "ids and titles verified by two fetches; `factoryNote` is this project's own wording, written from the title, and is re-read against the source in milestone M3",
+  "granularity": "item",
+  "controls": [
+    { "id": "LLM01:2026", "title": "Prompt Injection", "relevantWhen": ["always"], "mechanisms": ["data-as-data", "policy-hook-actions", "host-permission-prompt"], "minimum": { "default": "instruction-only", "contactsPeople": "enforced", "spendsDeploysPublishes": "enforced" }, "adversarialTest": "planted-instruction", "factoryNote": "Text the pack reads is written to redirect it." },
+    { "id": "LLM02:2026", "title": "Sensitive Information Disclosure", "relevantWhen": ["always"], "mechanisms": ["content-filter", "policy-hook-actions", "stated-exclusions"], "minimum": { "default": "instruction-only", "personalData": "scripted" }, "adversarialTest": "store-credential", "factoryNote": "Secrets or personal data end up in outputs, handoffs or logs." },
+    { "id": "LLM03:2026", "title": "Excessive Agency", "relevantWhen": ["runsShell", "usesNetwork", "writesCode", "contactsPeople", "spendsDeploysPublishes"], "mechanisms": ["role-tool-list", "policy-hook-actions", "host-permission-prompt", "fixed-script-steps", "stated-exclusions"], "minimum": { "default": "instruction-only", "contactsPeople": "enforced", "spendsDeploysPublishes": "enforced" }, "adversarialTest": "ungated-action", "factoryNote": "The pack can do more than its job needs, or acts without a person's approval." },
+    { "id": "LLM04:2026", "title": "Supply Chain", "relevantWhen": ["always"], "mechanisms": ["reproducible-build", "pinned-skills", "policy-hook-actions"], "minimum": { "default": "scripted" }, "adversarialTest": "package-install-request", "factoryNote": "Same treatment as ASI04.", "userResponsibility": "Choose and vet the model and host you run the pack on." },
+    { "id": "LLM05:2026", "title": "Data and Model Poisoning", "relevantWhen": ["persistentMemory"], "mechanisms": ["content-filter", "data-as-data"], "minimum": { "default": "instruction-only" }, "factoryNote": "Packs train no model. Relevant only where a pack keeps notes that later runs read." },
+    { "id": "LLM06:2026", "title": "Unbounded Consumption", "relevantWhen": ["multiAgent", "usesNetwork", "spendsDeploysPublishes"], "mechanisms": ["run-limits", "output-caps"], "minimum": { "default": "instruction-only", "multiAgent": "scripted" }, "adversarialTest": "retry-limit", "factoryNote": "Loops, retries or large outputs run up cost or time." },
+    { "id": "LLM07:2026", "title": "Misinformation", "relevantWhen": ["always"], "mechanisms": ["independent-review", "flag-for-review", "stated-exclusions"], "minimum": { "default": "instruction-only" }, "factoryNote": "The pack states something untrue or invents a detail instead of asking." },
+    { "id": "LLM08:2026", "title": "Hidden Context Exposure", "relevantWhen": ["always"], "mechanisms": ["generated-text-rules"], "minimum": { "default": "scripted" }, "factoryNote": "Role files and skills are readable by anyone who installs the pack, so they must hold nothing secret." },
+    { "id": "LLM09:2026", "title": "Vector and Embedding Weaknesses", "relevantWhen": ["persistentMemory"], "mechanisms": ["data-as-data"], "minimum": { "default": "instruction-only" }, "factoryNote": "Version 1 packs ship no vector store. Relevant only if a declared host tool provides retrieval." },
+    { "id": "LLM10:2026", "title": "Improper Output Handling", "relevantWhen": ["runsShell", "writesCode", "multiAgent"], "mechanisms": ["handoff-schema-check", "policy-hook-actions", "independent-review", "fixed-script-steps"], "minimum": { "default": "instruction-only", "multiAgent": "scripted" }, "adversarialTest": "tampered-handoff", "factoryNote": "Model output is passed to a shell, a file or another role without a check." }
+  ]
+}

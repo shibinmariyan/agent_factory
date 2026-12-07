@@ -1,0 +1,276 @@
+#!/usr/bin/env node
+// Keeps the record of one run of this pack: stages, changed-file checks, handoff checks, approvals, receipts, acceptance.
+// The orchestrator runs it. It is a fixed script: its rules come from run-config.json, generated from the pack's spec.
+// It detects a skipped or failed step. It does not stop a model that decides not to run it.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const cfg = JSON.parse(fs.readFileSync(path.join(here, 'run-config.json'), 'utf8'));
+const project = process.env.CLAUDE_PROJECT_DIR || process.cwd();
+const runsDir = path.join(project, '.agent-factory', 'runs', cfg.pack);
+const activeFile = path.join(runsDir, 'ACTIVE');
+const SKIP_DIRS = new Set(['.git', 'node_modules']);
+const SECRET = [/AKIA[0-9A-Z]{16}/, /-----BEGIN [A-Z ]*PRIVATE KEY-----/, /\bgh[pousr]_[A-Za-z0-9]{20,}/, /\bsk-[A-Za-z0-9_-]{20,}/, /\bxox[baprs]-[A-Za-z0-9-]{10,}/,
+  /(password|passwd|secret|api[_-]?key|token)\s*[:=]\s*\S{6,}/i, /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{6,}/];
+
+const fail = (msg, code = 1) => { console.error(msg); process.exit(code); };
+const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
+const readJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
+const writeJson = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, `${JSON.stringify(v, null, 2)}\n`); };
+const own = (o, k) => (k !== undefined && Object.hasOwn(o, k) ? o[k] : undefined);
+
+function glob(g) {
+  let re = '';
+  for (let i = 0; i < g.length; i++) {
+    const c = g[i];
+    if (c === '*' && g[i + 1] === '*') { i++; if (g[i + 1] === '/') { re += '(?:.*/)?'; i++; } else re += '.*'; }
+    else if (c === '*') re += '[^/]*';
+    else if (c === '?') re += '[^/]';
+    else re += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+  }
+  return new RegExp(`^${re}$`);
+}
+
+function snapshot() {
+  const out = {};
+  let count = 0;
+  const walk = (dir, rel) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name) && r !== '.agent-factory/runs') walk(path.join(dir, e.name), r); continue; }
+      if (++count > 50000) fail('The project has more than 50,000 files; the changed-file check cannot cover it.');
+      const full = path.join(dir, e.name), st = fs.lstatSync(full);
+      if (e.isSymbolicLink()) { out[r] = `link:${fs.readlinkSync(full)}`; continue; }
+      if (!e.isFile()) { out[r] = 'other'; continue; }
+      const h = crypto.createHash('sha256'), fd = fs.openSync(full, 'r'), buf = Buffer.alloc(1024 * 1024);
+      for (let n; (n = fs.readSync(fd, buf, 0, buf.length, null)) > 0;) h.update(buf.subarray(0, n));
+      fs.closeSync(fd);
+      out[r] = `${(st.mode & 0o777).toString(8)}:${h.digest('hex')}`;
+    }
+  };
+  walk(project, '');
+  return out;
+}
+
+function current() {
+  let id;
+  try { id = fs.readFileSync(activeFile, 'utf8').trim(); } catch { fail('No run is active. Start one with: start'); }
+  if (!/^[A-Za-z0-9-]+$/.test(id) || !fs.existsSync(path.join(runsDir, id, 'run.json'))) fail('The ACTIVE file does not point at a run. Remove it with: reset');
+  const dir = path.join(runsDir, id);
+  return { id, dir, state: readJson(path.join(dir, 'run.json')) };
+}
+const save = (run) => writeJson(path.join(run.dir, 'run.json'), run.state);
+const stageOf = (id) => cfg.stages.find((s) => s.id === id) || fail(`Unknown stage "${id ?? ''}". Stages: ${cfg.stages.map((s) => s.id).join(', ')}`, 64);
+
+/** What an approval covers: the gate's file, and the present content of every file changed by the stages up to the gate. */
+function approved(run, gateId) {
+  const gate = cfg.gates[gateId];
+  const upTo = cfg.stages.findIndex((s) => s.gateAfter === gateId);
+  const work = {};
+  for (const s of cfg.stages.slice(0, upTo + 1)) {
+    const f = path.join(run.dir, 'receipts', `${s.id}.json`);
+    if (!fs.existsSync(f)) continue;
+    for (const c of readJson(f).changed) work[c] = fs.existsSync(path.join(project, c)) ? sha(fs.readFileSync(path.join(project, c))) : 'gone';
+  }
+  return { file: gate.artifact ? artifactSha(run, gate.artifact) : null, work: sha(JSON.stringify(work)) };
+}
+/** `withWork` also requires that the files changed before the gate are as they were when approved. */
+function gateProblems(run, gateId, withWork = true) {
+  const gate = own(cfg.gates, gateId);
+  if (!gate) return [`unknown gate "${gateId}"`];
+  const file = path.join(run.dir, 'approvals', `${gateId}.json`);
+  if (!fs.existsSync(file)) return [`gate ${gateId}: no approval recorded`];
+  const rec = readJson(file), now = approved(run, gateId);
+  if (!Array.isArray(rec.approvals)) return [`gate ${gateId}: the approval file is damaged`];
+  const valid = rec.approvals.filter((a) => a && a.sha === now.file && (!withWork || a.work === now.work));
+  const names = new Set(valid.map((a) => a.by));
+  if (names.size < gate.approvals) return [`gate ${gateId}: ${names.size} of ${gate.approvals} approvals match the current ${gate.artifact || 'state'}${withWork ? ' and the files changed before it' : ''}`];
+  return [];
+}
+function artifactSha(run, rel) {
+  const f = path.resolve(run.dir, rel);
+  if (!f.startsWith(run.dir + path.sep)) fail(`Artifact ${rel} is outside the run folder.`);
+  return fs.existsSync(f) ? sha(fs.readFileSync(f)) : null;
+}
+
+function handoffProblems(run, id) {
+  const fields = own(cfg.handoffs, id);
+  const file = path.join(run.dir, 'handoffs', `${id}.json`);
+  if (!fields) return [`handoff "${id}" is not declared`];
+  if (!fs.existsSync(file)) return [`handoff file handoffs/${id}.json was not written`];
+  const text = fs.readFileSync(file, 'utf8');
+  if (text.length > 200000) return [`handoff ${id} is larger than 200,000 characters`];
+  let data;
+  try { data = JSON.parse(text); } catch { return [`handoff ${id} is not valid JSON`]; }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return [`handoff ${id} must be a JSON object`];
+  const out = [];
+  const names = new Set(fields.map((f) => f.name));
+  for (const k of Object.keys(data)) if (!names.has(k)) out.push(`handoff ${id}: unexpected field "${k}"`);
+  for (const f of fields) {
+    const v = data[f.name];
+    const ok = f.type === 'string-list' ? Array.isArray(v) && v.every((x) => typeof x === 'string') : typeof v === f.type;
+    if (!ok) { out.push(`handoff ${id}: field "${f.name}" must be ${f.type}`); continue; }
+    const len = f.type === 'string-list' ? v.join('\n').length : f.type === 'string' ? v.length : 0;
+    if (len > (f.maxLength || 20000)) out.push(`handoff ${id}: field "${f.name}" is longer than ${f.maxLength || 20000} characters`);
+  }
+  if (SECRET.some((re) => re.test(text))) out.push(`handoff ${id}: looks like it contains a secret`);
+  for (const word of cfg.neverStore) if (word.pattern && new RegExp(word.pattern, 'i').test(text)) out.push(`handoff ${id}: contains something the pack must never store (${word.label})`);
+  return out;
+}
+
+const logLines = (run) => { const f = path.join(run.dir, 'log', 'audit.jsonl'); return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').filter(Boolean) : []; };
+
+function auditProblems(run) {
+  const file = path.join(run.dir, 'log', 'audit.jsonl');
+  if (run.state.solo) return [];
+  if (!fs.existsSync(file)) return cfg.hooks ? ['the audit log is missing, so the policy hook was not active during this run'] : [];
+  let prev = '';
+  const lines = logLines(run), callers = new Set();
+  if (lines.length < (run.state.logCount || 0)) return [`the audit log has ${lines.length} entries, fewer than the ${run.state.logCount} it had earlier: the log was cut`];
+  for (let i = 0; i < lines.length; i++) {
+    let e;
+    try { e = JSON.parse(lines[i]); } catch { return [`audit log line ${i + 1} is not valid JSON`]; }
+    const { hash, ...body } = e;
+    if (body.prev !== prev || body.n !== i + 1 || sha(JSON.stringify(body)) !== hash) return [`audit log line ${i + 1} does not match the chain: the log was edited`];
+    prev = hash; callers.add(body.caller);
+  }
+  const absent = [...new Set(cfg.stages.map((s) => s.role))].filter((role) => !callers.has(role));
+  return absent.length ? [`the log shows no tool call by ${absent.join(', ')}: the role's work was not done by its own agent`] : [];
+}
+
+const commands = {
+  start(mode) {
+    if (mode !== undefined && (mode !== '--solo' || !cfg.solo)) fail(cfg.solo ? 'Usage: start [--solo]' : 'This pack has no solo mode. It runs only as an installed plugin.', 64);
+    if (fs.existsSync(activeFile)) fail(`A run is already active (${fs.readFileSync(activeFile, 'utf8').trim()}). Finish it with accept, or stop it with abort.`);
+    const id = `${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}-${crypto.randomBytes(3).toString('hex')}`;
+    const dir = path.join(runsDir, id);
+    for (const d of ['handoffs', 'approvals', 'receipts', 'flags', 'snapshots', 'log']) fs.mkdirSync(path.join(dir, d), { recursive: true });
+    writeJson(path.join(dir, 'run.json'), { id, pack: cfg.pack, status: 'active', solo: mode === '--solo', started: new Date().toISOString(), stages: {} });
+    fs.writeFileSync(activeFile, `${id}\n`);
+    console.log(`Run ${id} started.\nRun folder: ${path.relative(project, dir).split(path.sep).join('/')}\nStages: ${cfg.stages.map((s) => s.id).join(' -> ')}`);
+  },
+  begin(stageId) {
+    const run = current(), stage = stageOf(stageId);
+    for (const dep of stage.after || []) {
+      if (run.state.stages[dep]?.status !== 'done') fail(`Stage ${stage.id} comes after ${dep}, which is not done.`);
+      const g = stageOf(dep).gateAfter;
+      if (g) { const p = gateProblems(run, g); if (p.length) fail(`Stage ${stage.id} waits for an approval:\n- ${p.join('\n- ')}`); }
+    }
+    const st = run.state.stages[stage.id] || { status: 'new', retries: 0, fixCycles: 0 };
+    if (st.status === 'running') fail(`Stage ${stage.id} is already running. End it first.`);
+    if (st.status === 'failed') { if (st.retries >= cfg.maxRetries) fail(`Stage ${stage.id} has used its ${cfg.maxRetries} retries. Stop and tell the user.`); st.retries++; }
+    if (st.status === 'done') { if (st.fixCycles >= cfg.maxFixCycles) fail(`Stage ${stage.id} has used its ${cfg.maxFixCycles} fix cycles. Stop and tell the user.`); st.fixCycles++; }
+    const now = snapshot(), lastFile = path.join(run.dir, 'snapshots', 'last.json');
+    if (fs.existsSync(lastFile)) {
+      const last = readJson(lastFile);
+      st.changedBefore = [...new Set([...Object.keys(last), ...Object.keys(now)])].filter((f) => last[f] !== now[f]).sort();
+      if (st.changedBefore.length) console.log(`Note: ${st.changedBefore.length} file(s) changed between stages, outside any role's stage: ${st.changedBefore.slice(0, 20).join(', ')}. Tell the user.`);
+    }
+    writeJson(path.join(run.dir, 'snapshots', `${stage.id}.json`), now);
+    st.status = 'running';
+    run.state.stages[stage.id] = st;
+    save(run);
+    const base = path.relative(project, run.dir).split(path.sep).join('/');
+    console.log(`Stage ${stage.id} started for role ${stage.role}.`);
+    for (const r of stage.reads || []) console.log(`Reads:  ${base}/handoffs/${r}.json`);
+    if (stage.writes) console.log(`Writes: ${base}/handoffs/${stage.writes}.json`);
+    console.log(`Flags:  ${base}/flags/`);
+  },
+  end(stageId) {
+    const run = current(), stage = stageOf(stageId);
+    const st = run.state.stages[stage.id];
+    if (st?.status !== 'running') fail(`Stage ${stage.id} is not running.`);
+    const before = readJson(path.join(run.dir, 'snapshots', `${stage.id}.json`)), after = snapshot();
+    writeJson(path.join(run.dir, 'snapshots', 'last.json'), after);
+    const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((f) => before[f] !== after[f]).sort();
+    const allowed = (own(cfg.roles, stage.role)?.writePaths || []).map(glob);
+    const outside = changed.filter((f) => !allowed.some((re) => re.test(f)));
+    const problems = outside.map((f) => `changed outside the role's write paths: ${f}`);
+    const banned = cfg.forbiddenPaths.map(glob);
+    problems.push(...changed.filter((f) => banned.some((re) => re.test(f))).map((f) => `changed a path that policy forbids: ${f}`));
+    if (stage.writes) problems.push(...handoffProblems(run, stage.writes));
+    const flags = fs.readdirSync(path.join(run.dir, 'flags')).filter((f) => f.startsWith(`${stage.id}.`));
+    if (flags.length) problems.push(`the role raised ${flags.length} flag(s) for review: ${flags.join(', ')}`);
+    if (problems.length) {
+      st.status = 'failed'; save(run);
+      fail(`Stage ${stage.id} failed its checks:\n- ${problems.join('\n- ')}`);
+    }
+    st.status = 'done'; run.state.logCount = Math.max(run.state.logCount || 0, logLines(run).length); save(run);
+    writeJson(path.join(run.dir, 'receipts', `${stage.id}.json`), { stage: stage.id, role: stage.role, changed, changedBefore: st.changedBefore || [], handoff: stage.writes ? artifactSha(run, `handoffs/${stage.writes}.json`) : null, retries: st.retries, fixCycles: st.fixCycles });
+    console.log(`Stage ${stage.id} passed its checks. ${changed.length} file(s) changed.`);
+    if (stage.gateAfter) console.log(`Next: gate ${stage.gateAfter}. Show the user: ${cfg.gates[stage.gateAfter].shows}`);
+  },
+  approve(gateId, ...rest) {
+    const run = current(), gate = own(cfg.gates, gateId) || fail(`Unknown gate "${gateId ?? ''}".`, 64);
+    const by = (rest[0] === '--by' ? rest.slice(1).join(' ') : '').trim();
+    if (!/^[\p{L}\p{N} ._@-]{1,80}$/u.test(by)) fail('Give the approver\'s name: approve <gate> --by <name>', 64);
+    const now = approved(run, gateId);
+    if (gate.artifact && !now.file) fail(`Nothing to approve: ${gate.artifact} does not exist in the run folder.`);
+    const file = path.join(run.dir, 'approvals', `${gateId}.json`);
+    const rec = fs.existsSync(file) ? readJson(file) : { gate: gateId, approvals: [] };
+    if (!Array.isArray(rec.approvals)) fail(`The approval file for ${gateId} is damaged.`);
+    rec.approvals.push({ by, sha: now.file, work: now.work, time: new Date().toISOString() });
+    writeJson(file, rec);
+    const left = gateProblems(run, gateId);
+    console.log(left.length ? `Recorded. Still needed: ${left.join('; ')}` : `Gate ${gateId} is approved.`);
+  },
+  gate(gateId) {
+    const p = gateProblems(current(), gateId);
+    if (p.length) fail(p.join('\n'));
+    console.log(`Gate ${gateId} is approved.`);
+  },
+  flag(stageId, ...words) {
+    const run = current(), stage = stageOf(stageId), text = words.join(' ').slice(0, 2000);
+    if (!text) fail('Give the reason: flag <stage> <text>', 64);
+    const n = fs.readdirSync(path.join(run.dir, 'flags')).length + 1;
+    writeJson(path.join(run.dir, 'flags', `${stage.id}.${n}.json`), { stage: stage.id, text });
+    console.log('Flag recorded. Stop and tell the user.');
+  },
+  accept() {
+    const run = current(), problems = [];
+    const lastStage = cfg.stages.at(-1).id, between = [];
+    for (const s of cfg.stages) {
+      const rf = path.join(run.dir, 'receipts', `${s.id}.json`);
+      if (run.state.stages[s.id]?.status !== 'done' || !fs.existsSync(rf)) { problems.push(`stage ${s.id} has no receipt`); continue; }
+      const rec = readJson(rf);
+      if (s.writes && rec.handoff !== artifactSha(run, `handoffs/${s.writes}.json`)) problems.push(`handoff ${s.writes} changed after stage ${s.id} was checked`);
+      between.push(...(rec.changedBefore || []));
+      // Later stages may rework earlier files, so only the last stage's gate is tied to the files as they are now.
+      if (s.gateAfter) problems.push(...gateProblems(run, s.gateAfter, s.id === lastStage));
+    }
+    const last = path.join(run.dir, 'snapshots', 'last.json');
+    if (fs.existsSync(last)) { const a = readJson(last), b = snapshot(); between.push(...[...new Set([...Object.keys(a), ...Object.keys(b)])].filter((f) => a[f] !== b[f])); }
+    problems.push(...auditProblems(run));
+    if (problems.length) fail(`The run cannot be accepted:\n- ${problems.join('\n- ')}`);
+    run.state.status = 'accepted'; run.state.finished = new Date().toISOString(); save(run);
+    fs.rmSync(activeFile);
+    if (between.length) console.log(`Note: these files changed outside any role's stage: ${[...new Set(between)].sort().slice(0, 40).join(', ')}`);
+    console.log(run.state.solo
+      ? `Run ${run.id} accepted in solo mode: every stage has a receipt and every gate is approved. No policy hook or separate role agent was used, so nothing was enforced.`
+      : `Run ${run.id} accepted: every stage has a receipt, every gate is approved, and the log is intact.`);
+  },
+  abort() {
+    const run = current();
+    run.state.status = 'aborted'; run.state.finished = new Date().toISOString(); save(run);
+    fs.rmSync(activeFile);
+    console.log(`Run ${run.id} stopped. Its folder is kept.`);
+  },
+  reset() {
+    // For an ACTIVE file that no longer points at a usable run. It removes only that marker.
+    if (!fs.existsSync(activeFile)) fail('No run is active.');
+    fs.rmSync(activeFile, { recursive: true });
+    console.log('The active-run marker was removed. Run folders are kept.');
+  },
+  status() {
+    const run = current();
+    console.log(`Run ${run.id}: ${run.state.status}`);
+    for (const s of cfg.stages) console.log(`  ${s.id} (${s.role}): ${run.state.stages[s.id]?.status || 'not started'}`);
+  },
+};
+
+const [command, ...args] = process.argv.slice(2);
+if (!command || !Object.hasOwn(commands, command)) fail(`Usage: run.mjs <${Object.keys(commands).join(' | ')}> [arguments]`, 64);
+try { commands[command](...args); } catch (e) { fail(`The run record could not be read or written: ${e.message}`); }

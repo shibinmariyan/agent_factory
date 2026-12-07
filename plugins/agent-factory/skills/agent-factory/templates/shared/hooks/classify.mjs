@@ -1,0 +1,118 @@
+// Places a shell command into action categories. Best-effort: an obfuscated command can avoid the match.
+// No imports: the factory uses this file, and every pack with hooks carries a copy.
+
+/** Splits on unquoted ; & | and new lines, and lifts $(...) and `...` bodies out as their own segments. */
+export function segments(command) {
+  const out = [];
+  let cur = '', quote = null;
+  const push = () => { if (cur.trim()) out.push(cur.trim()); cur = ''; };
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i];
+    if (quote) {
+      if (c === quote) quote = null;
+      else if (quote === '"' && (c === '`' || (c === '$' && command[i + 1] === '('))) { out.push(...substitution(command, i).segs); }
+      cur += c; continue;
+    }
+    if (c === "'" || c === '"') { quote = c; cur += c; continue; }
+    if (c === '\\') { cur += c + (command[i + 1] ?? ''); i++; continue; }
+    if (c === '`' || (c === '$' && command[i + 1] === '(')) {
+      const s = substitution(command, i); out.push(...s.segs); cur += ' $SUBST '; i = s.end; continue;
+    }
+    if (c === '&' && (command[i - 1] === '>' || command[i + 1] === '>')) { cur += c; continue; } // 2>&1, &>file
+    if (c === ';' || c === '\n' || c === '|' || c === '&' || c === '(' || c === ')' || c === '{' || c === '}') { push(); continue; }
+    cur += c;
+  }
+  push();
+  return out;
+}
+function substitution(command, i) {
+  const tick = command[i] === '`';
+  let depth = 0, j = tick ? i + 1 : i + 2, body = '';
+  for (; j < command.length; j++) {
+    const c = command[j];
+    if (tick ? c === '`' : c === ')' && depth === 0) break;
+    if (!tick && c === '(') depth++;
+    if (!tick && c === ')') depth--;
+    body += c;
+  }
+  return { segs: segments(body), end: j };
+}
+
+/** Splits one segment into words the way a shell would: quotes group and are removed. Returns null on an unclosed quote. */
+function words(seg) {
+  const out = [];
+  let cur = '', quote = null, has = false;
+  for (let i = 0; i < seg.length; i++) {
+    const c = seg[i];
+    if (quote) { if (c === quote) quote = null; else cur += c; continue; }
+    if (c === '"' || c === "'") { quote = c; has = true; continue; }
+    if (c === '\\') { cur += seg[i + 1] ?? ''; i++; has = true; continue; }
+    if (/\s/.test(c)) { if (cur || has) out.push(cur); cur = ''; has = false; continue; }
+    cur += c;
+  }
+  if (quote) return null;
+  if (cur || has) out.push(cur);
+  return out;
+}
+
+const WRAPPERS = new Set(['command', 'exec', 'time', 'nohup', 'nice', 'ionice', 'env', 'timeout', 'stdbuf', 'setsid', 'builtin']);
+const ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/;
+// git options that come before the subcommand and take a separate value
+const GIT_VALUE_OPTS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--exec-path', '--super-prefix', '--config-env']);
+// git options that can make git run another program
+const GIT_EXEC_OPTS = /^(-c|--exec-path|--config-env)(=|$)/;
+
+/**
+ * Reduces a segment to the form the patterns are written for: quotes removed, leading assignments and wrapper
+ * commands (with their options) dropped, the command reduced to its base name, git's global options dropped.
+ * Returns { text, opaque }.
+ */
+export function normalise(seg) {
+  let w = words(seg);
+  if (!w) return { text: seg, opaque: true };
+  let opaque = false;
+  for (;;) {
+    while (w.length && ASSIGN.test(w[0])) w.shift();
+    if (!w.length) break;
+    const base = w[0].split('/').pop();
+    if (!WRAPPERS.has(base)) { w[0] = base; break; }
+    w.shift();
+    while (w.length && (w[0].startsWith('-') || ASSIGN.test(w[0]) || /^[0-9.]+[smhd]?$/.test(w[0]))) w.shift();
+  }
+  if (w[0] === 'git') {
+    let i = 1;
+    while (i < w.length && w[i].startsWith('-')) {
+      if (GIT_EXEC_OPTS.test(w[i])) opaque = true;
+      i += GIT_VALUE_OPTS.has(w[i]) ? 2 : 1;
+    }
+    w = ['git', ...w.slice(i)];
+  }
+  return { text: w.join(' '), opaque };
+}
+
+/**
+ * Builds a classifier from a pattern table: { opaque: string[], patterns: [{ category, pattern }] }.
+ * The classifier returns { categories: string[], opaque: boolean, unknown: boolean }.
+ * A segment no pattern recognises counts as local-write and sets `unknown`.
+ */
+export function makeClassifier(raw) {
+  const opaque = raw.opaque.map((p) => new RegExp(p));
+  const patterns = raw.patterns.map((x) => ({ category: x.category, re: new RegExp(x.pattern) }));
+  return function classify(command) {
+    const cats = new Set();
+    let isOpaque = false, unknown = false;
+    for (const part of segments(String(command))) {
+      const n = normalise(part);
+      const seg = n.text;
+      if (!seg) continue;
+      if (n.opaque || opaque.some((re) => re.test(seg))) isOpaque = true;
+      const hit = patterns.filter((x) => x.re.test(seg)).map((x) => x.category);
+      if (hit.length === 0) { hit.push('local-write'); unknown = true; }
+      if (/>{1,2}(?!&)(?!\s*\/dev\/null(\s|$))/.test(part.replace(/>&\d/g, '')) || /\btee\b/.test(seg)) hit.push('local-write');
+      hit.forEach((h) => cats.add(h));
+    }
+    if (cats.size > 1) cats.delete('read');
+    if (cats.size === 0) cats.add('read');
+    return { categories: [...cats].sort(), opaque: isOpaque, unknown };
+  };
+}

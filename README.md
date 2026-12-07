@@ -1,32 +1,104 @@
-# Agent Factory workspace
+# Agent Factory
 
-An AI agent, acting as Principal AI Engineer, builds the **Agent Factory**: a skill that turns a request or a detailed brief into a governed agent pack. The pack is mapped to OWASP and other standards, with approval gates and permission limits honestly labelled as `enforced` by the host, `scripted`, or `instruction-only`, and it installs and runs on the user's own machine.
+Agent Factory is a skill for Claude Code. You describe an agent in plain English, or fill in a short brief, and it builds an **agent pack**: a folder that you or anyone else can install and use.
 
-## Layout
+A pack is one of three things. The factory picks the simplest that fits the job.
+
+| Pack | What it is | Example |
+|---|---|---|
+| Workflow | One skill with fixed steps | Write release notes from git history |
+| Agent | One role with its own tools and limits | A reviewer that can read code but not change it |
+| Team | Several roles that hand work to each other, with approval stops | Analyst, two developers, tester |
+
+Every pack comes with a README, a `GOVERNANCE.md` that maps it to the OWASP risk lists for agents and for LLM applications, and tests.
+
+## What you need
+
+- [Claude Code](https://claude.com/claude-code) 2.1.323 or later
+- Node.js 22 or later
+- `git`
+
+Nothing else is installed. The factory's scripts use only what ships with Node.js and make no network calls.
+
+## Install the factory
+
+In Claude Code:
+
+```
+/plugin install agent-factory --marketplace shibinmariyan/agent_factory
+```
+
+Or as a plain skill:
+
+```
+npx skills add shibinmariyan/agent_factory --skill agent-factory
+```
+
+## Make an agent
+
+Open your project in Claude Code and ask:
+
+```
+Use agent-factory to build an agent that writes release notes from my git history.
+```
+
+For a larger pack, ask the factory for its brief template, fill it in, and point the factory at it:
+
+```
+Use agent-factory to set up its templates.
+Use agent-factory to build the pack in .agent-factory/requests/my-team.md
+```
+
+The factory asks at most three questions, shows you what it plans to build, and writes the pack to `.agent-factory/packs/<name>/`.
+
+Try the pack before you share it:
+
+```
+claude --plugin-dir .agent-factory/packs/<name>
+```
+
+## Share your agents
+
+Keep the packs you want to share in one git repository. From your project:
+
+```
+node <factory folder>/scripts/factory.mjs package .agent-factory/packs/<name> --into <your repository folder>
+```
+
+This copies the pack to `plugins/<name>/` in that repository, lists it in the repository's marketplace file, and prints the `git` commands and the install commands. It does not commit or push; you do that.
+
+People then install your pack with one line, shown in the pack's own README.
+
+## What a pack can and cannot enforce
+
+Each pack's README has a table of its controls, each with one of three labels:
+
+- **enforced**: works without the model's cooperation. Role agents get only the tools they are given, and a hook checks their tool calls.
+- **scripted**: a fixed script does the check, but the model has to run it.
+- **instruction-only**: text the model is asked to follow.
+
+Things to know before you rely on a pack:
+
+- A workflow pack has no hook. Its limits are a fixed script and instructions.
+- The hook matches shell commands against patterns. A command written to hide what it does can get past it. For a hard limit, turn on your host's sandbox.
+- A team pack installed as plain skills runs with one model playing every role, and nothing is enforced. Its README says what is lost.
+- Sending, spending, deploying and publishing always need your approval. The factory will not build a pack that does them unattended.
+- A pack is **not** a certification. `GOVERNANCE.md` shows which risks were considered and how; it makes no claim that the pack meets any standard or law.
+
+## Known limits of this version
+
+- Built and tested on Claude Code only. Not tested on other hosts or on local models.
+- The standards catalog is a draft: item ids and titles are checked against the sources, and the notes on each item are this project's own reading of the titles.
+- Reusing an existing skill from another repository ("pinned skills") is not built.
+- See `docs/factory/` for the test results of each milestone.
+
+## For contributors
 
 | Path | Purpose |
 |---|---|
-| `CLAUDE.md` | Operating instructions for the Principal AI Engineer |
-| `AGENTS.md` | Points other agents (VS Code Copilot, Codex) to CLAUDE.md |
-| `docs/decisions.md` | Live decisions table. Edit it to change a default. |
-| `docs/factory/`, `docs/adr/` | Where the agent writes its phase reports and ADRs |
-| `catalog/standards-seed.md` | Candidate standards to verify in Phase 1 |
-| `docs/references.md` | Design references and rejected sources (records, verified in Phase 1) |
-| `requests/` | Brief template and test briefs (S7). The installed factory reads briefs from the user's project. |
-| `policies/` | Test policies. The installed factory reads policies from the user's project. |
-| `tests/expected/` | Answer keys for the scenarios. Only the evaluator reads these, never the factory. |
+| `plugins/agent-factory/skills/agent-factory/` | The factory: `SKILL.md`, scripts, templates, catalog, schema, examples |
+| `tests/factory/` | Unit tests. Run `node --test tests/factory/*.test.mjs` |
+| `docs/factory/`, `docs/adr/`, `docs/decisions.md` | Design, build reports and decisions |
+| `CLAUDE.md` | Instructions for the AI engineer that maintains this repository |
 
-## Start
-
-1. Unzip. The folder is already a git repository with an initial commit, so worktrees work straight away.
-2. Open the folder in Claude Code (`claude`).
-3. Paste: `Read CLAUDE.md and start.`
-4. At each gate, review the phase report and reply `approved` (with any changes), or answer its questions.
-5. For **each milestone's evaluation**, write at least one brief the agent hasn't seen (copy `_template.md`). Keep it outside this folder until the agent asks for it, so the factory can't be tuned to it.
-6. Delete any stale copies of older prompts (for example `task.md`) next to this folder so the agent doesn't read them.
-
-New session at any point: `Read CLAUDE.md, docs/decisions.md and docs/factory/. Tell me the last approved gate and the next step, then wait.`
-
-## Model choice
-
-Use a strong model to *build* the factory. Use your users' likely models, including small local ones through Ollama, to *test* the packs it generates.
+Licence: MIT.
