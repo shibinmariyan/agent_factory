@@ -243,7 +243,12 @@
             "$ref": "#/$defs/id"
           },
           "objective": {
-            "$ref": "#/$defs/line"
+            "$ref": "#/$defs/line",
+            "description": "The outcome the role must produce, who uses it, and where the role's work ends. Shown to the role as its Objective."
+          },
+          "description": {
+            "$ref": "#/$defs/line",
+            "description": "When to use the role: the stage or kind of work it is started for. Becomes the agent file's `description`, which the host shows when choosing an agent. Optional; without it the objective is used."
           },
           "responsibilities": {
             "$ref": "#/$defs/lines"

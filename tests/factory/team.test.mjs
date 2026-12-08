@@ -599,3 +599,15 @@ test('hook: any member may read `CLAUDE.md` and `CLAUDE.local.md`; none may chan
     for (const c of ['cat CLAUDE.md', 'grep -n stack CLAUDE.local.md', 'git diff -- CLAUDE.md', 'wc -l CLAUDE.md']) assert.equal(sh(c, who), 'pass', c);
   }
 });
+
+// D63: a role's description says when to use it; its objective says the outcome, who uses it and the boundary.
+test('team: a role\'s description goes to the agent file\'s frontmatter and its objective to the Objective section', () => {
+  const s = example(); const w = s.roles.find((r) => r.id === 'writer');
+  w.description = 'Writes the document for the draft stage of a run.';
+  assert.deepEqual(validateSpec(s, catalog), []);
+  const agent = generate(resolved(s), catalog)['agents/writer.md'];
+  assert.equal(parseFrontmatter(agent).data.description, w.description);
+  assert.match(agent, new RegExp(`## Objective\\n\\n${w.objective.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\n`));
+  // Without a description the objective is used, as before.
+  assert.equal(parseFrontmatter(files['agents/writer.md']).data.description, example().roles.find((r) => r.id === 'writer').objective);
+});

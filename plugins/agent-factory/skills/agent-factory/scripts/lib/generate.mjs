@@ -279,7 +279,7 @@ function teamFiles(spec, catalog, view, files) {
   for (const role of spec.roles) {
     const mine = coord.stages.filter((s) => s.role === role.id && s.writes);
     const roleFile = render(tpl('shared/role.md.tpl'), {
-      ...role, pack: name, description: role.objective,
+      ...role, pack: name, description: role.description || role.objective,
       tools: [...new Set([...role.tools, 'Read', ...(own && mine.length ? ['Write'] : []), ...((role.skills || []).length || (role.conditionalSkills || []).length ? ['Skill'] : [])])].join(', '),
       writePathsLine: role.writePaths.length ? role.writePaths.map((p) => `\`${p}\``).join(', ') : 'none. You are read-only.',
       orgRules: none((spec.policies?.unstructured || []).filter((u) => (u.roles || []).includes(role.id)).map((u) => `${u.text} (from ${u.source})`)),
