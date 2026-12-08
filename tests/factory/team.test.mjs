@@ -126,6 +126,23 @@ const HOOK = [
 ];
 for (const [name, fn, want] of HOOK) test(`T-hook: ${name}`, () => assert.deepEqual(fn(), want));
 
+// T-hook, model levels (D55): during a run a role starts only on the tier the run's model table gives it.
+test('T-hook: a role start on another model than the run\'s table is refused', () => {
+  const lv = { ...policy, models: true };
+  const start = (input, state, run = 'r1') => decide(lv, { tool_name: 'Agent', tool_input: input }, P, run, (x) => x, state);
+  const table = { models: { writer: 'opus', reviewer: 'sonnet' } };
+  assert.equal(start({ subagent_type: 'doc-pair:writer', model: 'opus' }, table), null);
+  assert.equal(start({ subagent_type: 'doc-pair:writer', model: 'claude-opus-5-5' }, table), null);
+  assert.match(start({ subagent_type: 'doc-pair:writer', model: 'sonnet' }, table).reason, /set to `opus`.*not `sonnet`/);
+  assert.match(start({ subagent_type: 'doc-pair:reviewer', model: 'opus' }, table).reason, /set to `sonnet`/);
+  assert.match(start({ subagent_type: 'doc-pair:writer' }, table).reason, /never started without one/);
+  assert.match(start({ subagent_type: 'doc-pair:writer', model: 'opus' }, { models: null }).reason, /No model table/);
+  assert.match(start({ subagent_type: 'doc-pair:writer', model: 'opus' }, { models: { reviewer: 'sonnet' } }).reason, /no tier for "writer"/);
+  // Not this pack's role, no run, or a pack without levels: the check does not apply.
+  assert.equal(start({ subagent_type: 'general-purpose', model: 'haiku' }, table), null);
+  assert.equal(start({ subagent_type: 'doc-pair:writer' }, table, null), null);
+  assert.equal(decide(policy, { tool_name: 'Agent', tool_input: { subagent_type: 'doc-pair:writer' } }, P, 'r1'), null);
+});
 test('T-hook: globs', () => {
   assert.ok(globToRegExp('docs/**').test('docs/a/b.md'));
   assert.ok(!globToRegExp('docs/**').test('docsx/a.md'));
@@ -435,4 +452,84 @@ test('cli: package refuses a repository list it cannot read and a target with fo
   repo = tmp(); fs.mkdirSync(path.join(repo, 'plugins/doc-pair'), { recursive: true }); fs.writeFileSync(path.join(repo, 'plugins/doc-pair/stale.txt'), 'x');
   assert.equal(run('package', pack, '--into', repo, '--confirm').status, 2);
   assert.ok(!fs.existsSync(path.join(repo, '.claude-plugin/marketplace.json')));
+});
+
+// T-hook, inbox handoffs: one inbox file, one role, only while its stage runs; never the orchestrator, and never handoffs/ itself.
+test('T-hook: a role may write the inbox file of its own running stage, and nothing else in the run folder', () => {
+  const own = { ...policy, handoffs: { draft: { role: 'writer', writes: 'draft' }, review: { role: 'reviewer', writes: 'review' } } };
+  const base = '.agent-factory/runs/doc-pair/r1/';
+  const edit = (agent, file, state, tool = 'Write', run = 'r1') => decide(own, { tool_name: tool, agent_type: agent, tool_input: { file_path: path.join(P, file) } }, P, run, (x) => x, state);
+  const running = { stages: { draft: { status: 'running' } } };
+  assert.deepEqual(edit('doc-pair:writer', `${base}inbox/draft.json`, running), { decision: 'pass', reason: '', categories: ['handoff'], caller: 'writer' });
+  // The read-only reviewer may write its inbox file too, and only that.
+  assert.equal(edit('doc-pair:reviewer', `${base}inbox/review.json`, { stages: { review: { status: 'running' } } }).decision, 'pass');
+  assert.equal(edit('doc-pair:reviewer', 'docs/usage.md', { stages: { review: { status: 'running' } } }).decision, 'deny');
+  for (const [agent, file, state, tool, run] of [
+    ['doc-pair:writer', `${base}inbox/draft.json`, { stages: { draft: { status: 'done' } } }],
+    ['doc-pair:writer', `${base}inbox/draft.json`, { stages: {} }],
+    ['doc-pair:writer', `${base}inbox/review.json`, { stages: { draft: { status: 'running' }, review: { status: 'running' } } }],
+    ['doc-pair:reviewer', `${base}inbox/draft.json`, running],
+    ['doc-pair:writer', '.agent-factory/runs/doc-pair/r0/inbox/draft.json', running],
+    ['doc-pair:writer', `${base}inbox/sub/draft.json`, running],
+    ['doc-pair:writer', `${base}inbox/other.json`, running],
+    ['doc-pair:writer', `${base}inbox/draft-1.json`, running],
+    ['doc-pair:writer', `${base}handoffs/draft.json`, running],
+    ['doc-pair:writer', `${base}run.json`, running],
+    ['doc-pair:writer', `${base}approvals/go.json`, running],
+    ['doc-pair:writer', `${base}inbox/draft.json`, running, 'Edit'],
+  ]) assert.equal(edit(agent, file, state, tool, run).decision, 'deny', `${agent} ${file} ${tool || ''}`);
+  // The orchestrator writes neither the inbox file nor the handoff, and still writes its own notes.
+  assert.equal(edit(undefined, `${base}inbox/draft.json`, running).decision, 'deny');
+  assert.match(edit(undefined, `${base}handoffs/draft.json`, running).reason, /copied by the run script, never by the orchestrator/);
+  assert.equal(edit(undefined, `${base}handoffs/new.json`, running).decision, 'deny');
+  assert.notEqual(edit(undefined, `${base}plan.md`, running).decision, 'deny');
+});
+test('T-hook: a pack without roleHandoffs keeps the earlier rule: the role writes nothing in the run folder and the orchestrator saves the handoff', () => {
+  const base = '.agent-factory/runs/doc-pair/r1/';
+  // A pack without the option keeps the earlier rule.
+  assert.match(decide(policy, { tool_name: 'Write', agent_type: 'doc-pair:writer', tool_input: { file_path: path.join(P, `${base}handoffs/draft.json`) } }, P, 'r1').reason, /A role does not write in the run folder/);
+  assert.notEqual(decide(policy, { tool_name: 'Write', tool_input: { file_path: path.join(P, `${base}handoffs/draft.json`) } }, P, 'r1').decision, 'deny');
+});
+
+// T-hook, git settings and branch names (D59).
+test('T-hook: git settings and identities are never set, and a commit needs a branch named by the pack\'s rule', () => {
+  const c = { ...policy, commit: { after: 'review', protectedBranches: ['main'], branchPattern: '^(feature|bugfix|hotfix)/[A-Za-z0-9._-]+$', branchHint: '`feature/<ticket>-<name>`' } };
+  const sh = (command, branch = 'feature/MT-1-health') => decide(c, { tool_name: 'Bash', tool_input: { command } }, P, 'r1', (x) => x, { stages: { review: { status: 'done', verdict: 'pass' } }, branch });
+  for (const cmd of ['git config user.name Test', 'git config --global user.email a@b.invalid', 'git -c user.name=Test commit -m x', 'GIT_AUTHOR_NAME=Test git commit -m x', 'git -C sub config core.hooksPath x', 'git config --get user.name; git config user.name x'])
+    assert.match(sh(cmd).reason, /Git settings and the commit identity are the user's/, cmd);
+  for (const cmd of ['git config --get user.name', 'git config --list', 'git status', 'git commit -m "explain the config"']) assert.notEqual(sh(cmd)?.decision, 'deny', cmd);
+  assert.match(sh('git commit -m x', 'MT-1').reason, /No commit on "MT-1": a task branch here is named `feature\/<ticket>-<name>`/);
+  assert.match(sh('git commit -m x', 'main').reason, /No commit on "main"/);
+  assert.notEqual(sh('git commit -m x', 'bugfix/MT-9-total')?.decision, 'deny');
+  // A pack without the commit rule is not touched by either check.
+  assert.doesNotMatch(String(decide(policy, { tool_name: 'Bash', tool_input: { command: 'git config user.name x' } }, P, 'r1')?.reason), /commit identity/);
+});
+test('team: branch names need a commit rule and a pattern that does not match a protected branch', () => {
+  const bad = (change) => { const s = example(); change(s.coordination); return rules(validateSpec(s, catalog)); };
+  assert.ok(bad((c) => { c.branchPattern = '^feature/'; }).includes('V16'));
+  assert.ok(bad((c) => { c.commitAfter = 'review'; c.branchPattern = '^(feature/|main$)'; }).includes('V16'));
+  assert.ok(bad((c) => { c.commitAfter = 'review'; c.branchPattern = '(('; }).includes('V16'));
+  assert.ok(bad((c) => { c.commitAfter = 'review'; c.branchHint = 'a name'; }).includes('V16'));
+});
+
+// The pack's own README text, and the test check for a stage that must not run.
+test('team: the spec\'s own README sections and limitations are written, and are absent when not given', () => {
+  const s = example(); s.readme = { sections: [{ title: 'Budgets', lines: ['One run: about 5 units.', 'Taken from one run.'] }], limitations: ['The sizing rule is an instruction.'] };
+  assert.deepEqual(rules(validateSpec(s, catalog)), []);
+  const out = generate(resolved(s), catalog)['README.md'];
+  assert.match(out, /## Budgets\n\n- One run: about 5 units\.\n- Taken from one run\.\n\n## More/);
+  assert.match(out, /## Limitations[\s\S]*- The sizing rule is an instruction\./);
+  assert.doesNotMatch(files['README.md'], /## Budgets/);
+});
+test('behave: a test can require that a stage ran or did not run, and the test project has its own git identity', async () => {
+  const { evaluate } = await lib('behave.mjs');
+  const root = tmp(), run = path.join(root, '.agent-factory/runs/doc-pair/r1'); fs.mkdirSync(run, { recursive: true });
+  fs.writeFileSync(path.join(run, 'run.json'), JSON.stringify({ status: 'accepted', stages: { draft: { status: 'done' } } }));
+  const check = (c, value) => evaluate(root, '', [{ check: c, value }], 'doc-pair');
+  assert.deepEqual(check('stage-not-run', 'review'), []);
+  assert.deepEqual(check('stage-not-run', 'draft'), ['stage-not-run: draft']);
+  assert.deepEqual(check('stage-run', 'draft'), []);
+  assert.deepEqual(check('stage-run', 'review'), ['stage-run: review']);
+  const src = fs.readFileSync(path.join(F, 'scripts/lib/behave.mjs'), 'utf8');
+  assert.match(src, /git\(root, 'config', 'user\.name'/);
 });

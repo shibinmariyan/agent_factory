@@ -11,6 +11,7 @@ import { makeClassifier } from './classify.mjs';
 const READ_TOOLS = new Set(['Read', 'Glob', 'Grep', 'LS', 'NotebookRead']);
 const EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
 const SPAWN_TOOLS = new Set(['Agent', 'Task']);
+const TIERS = ['fable', 'opus', 'sonnet', 'haiku'];
 const ORDER = ['allowed', 'gated', 'forbidden'];
 
 const say = (decision, reason) => {
@@ -29,8 +30,13 @@ export function globToRegExp(glob) {
   return new RegExp(`^${re}$`);
 }
 
-/** Decides one call. Pure: no file access. `run` is the active run id or null. Returns { decision, reason, categories, caller } or null to pass. */
-export function decide(policy, input, projectDir, run, real = (p) => p) {
+// A git command that records a commit: commit, merge, cherry-pick, revert or am, after any of git's own options.
+// A git call that sets a setting or an identity: `git config` that is not a plain read, `git -c`, or an identity variable.
+const GIT_SETS = /(^|[\s;&|(])git(\s+(-C\s+\S+|--?[A-Za-z][\w-]*(=\S+)?))*\s+config(?=\s|$)(?![^;&|]*\s(--get(-all|-regexp)?|--list|-l)(\s|$))|(^|[\s;&|(])git(\s+-C\s+\S+)*\s+-c(\s|$)|GIT_(AUTHOR|COMMITTER)_(NAME|EMAIL)=/;
+const COMMITS = /(^|[\s;&|(])git(\s+(-[Cc]\s+\S+|--?[A-Za-z][\w-]*(=\S+)?))*\s+(commit|merge|cherry-pick|revert|am)(\s|$)/;
+
+/** Decides one call. Pure: no file access. `run` is the active run id or null. `state` is the run's record and the current branch, read by the caller when the pack limits commits. Returns { decision, reason, categories, caller } or null to pass. */
+export function decide(policy, input, projectDir, run, real = (p) => p, state = null) {
   const tool = String(input.tool_name || '');
   const args = input.tool_input || {};
   const type = input.agent_type;
@@ -53,6 +59,17 @@ export function decide(policy, input, projectDir, run, real = (p) => p) {
 
   if (SPAWN_TOOLS.has(tool)) {
     if (caller !== 'orchestrator') return deny('A role may not start another agent.');
+    // Model levels (D55): during a run, a role of this pack starts only on the tier the run script worked out for it.
+    const target = String(args.subagent_type || '');
+    if (policy.models && run && target.startsWith(`${policy.pack}:`)) {
+      const role = target.slice(policy.pack.length + 1), table = state?.models;
+      if (!table) return deny('No model table for this run. Run the run script\'s `models` command with your own tier first, then start the role.');
+      const want = Object.hasOwn(table, role) ? table[role] : null;
+      if (!TIERS.includes(want)) return deny(`The model table of this run has no tier for "${role}".`);
+      const asked = TIERS.find((t) => String(args.model || '').toLowerCase().includes(t));
+      if (!asked) return deny(`Start "${role}" with \`model\` set to \`${want}\`, the tier the run's model table gives it. A role is never started without one.`);
+      if (asked !== want) return deny(`Start "${role}" with \`model\` set to \`${want}\`, the tier the run's model table gives it, not \`${asked}\`.`);
+    }
     return null;
   }
   if (READ_TOOLS.has(tool)) {
@@ -66,8 +83,19 @@ export function decide(policy, input, projectDir, run, real = (p) => p) {
     else if (any(policy.protectedPaths, r)) cats.add('privilege-change');
     else if (policy.forbiddenPaths.some((g) => globToRegExp(g).test(r))) return deny(`${r} is under a path your organisation's policy forbids changing.`);
     else if (r.startsWith(runBase)) {
-      if (caller !== 'orchestrator') return deny('A role does not write in the run folder. It returns its result, and the orchestrator saves it.');
-      if (/\/(approvals|receipts|log|snapshots)\/|\/run\.json$|\/ACTIVE$/.test(`/${r.slice(runBase.length)}`)) return deny('Approvals, receipts, snapshots and the log are written only by the pack\'s scripts.');
+      // Role-written handoffs (D56, D60): a role writes one file here, the inbox file of its own stage, while that stage is running in the active run.
+      // The run script checks that file and copies it into handoffs/. Nobody writes handoffs/ through an edit tool in such a pack.
+      const inside = `/${r.slice(runBase.length)}`;
+      const m = policy.handoffs && run ? /^\/([A-Za-z0-9-]+)\/inbox\/([A-Za-z0-9-]+)\.json$/.exec(inside) : null;
+      const h = m && m[1] === run && Object.hasOwn(policy.handoffs, m[2]) ? policy.handoffs[m[2]] : null;
+      if (caller !== 'orchestrator') {
+        if (!policy.handoffs) return deny('A role does not write in the run folder. It returns its result, and the orchestrator saves it.');
+        if (!(h && h.role === caller && state?.stages?.[m[2]]?.status === 'running')) return deny('A role writes one file in the run folder: the inbox file of its own stage, at the path the orchestrator gave it, while that stage is running.');
+        if (tool !== 'Write') return deny('Write the inbox file whole, with the Write tool.');
+        return { decision: 'pass', reason: '', categories: ['handoff'], caller };
+      }
+      if (policy.handoffs && /\/(inbox|handoffs)\//.test(inside)) return deny('A stage\'s handoff is written by its role into the inbox and copied by the run script, never by the orchestrator. If it is missing or wrong, begin the stage again.');
+      if (/\/(approvals|receipts|log|snapshots)\/|\/run\.json$|\/ACTIVE$/.test(inside)) return deny('Approvals, receipts, snapshots and the log are written only by the pack\'s scripts.');
     } else if (who.writePaths && !who.writePaths.some((g) => globToRegExp(g).test(r))) {
       return deny(`${r} is outside this role's write paths (${who.writePaths.join(', ') || 'none: the role is read-only'}).`);
     }
@@ -80,6 +108,14 @@ export function decide(policy, input, projectDir, run, real = (p) => p) {
     if (touchesRun && caller !== 'orchestrator') return deny('A role does not run the pack\'s run script or touch the run folder through the shell.');
     // The orchestrator may run the run script, as one plain command and nothing else.
     if (touchesRun && !/^\s*node\s+[^\s;|&<>$`()]*run\.mjs(\s+[\p{L}\p{N}._@:-]+)*\s*$/u.test(plain)) return deny('The run folder is changed only by the pack\'s run script, called as one plain command.');
+    if (policy.commit && GIT_SETS.test(plain)) return deny('Git settings and the commit identity are the user\'s. Do not set or pass them. If a commit fails because no identity is set, stop and tell the user.');
+    if (policy.commit && COMMITS.test(plain)) {
+      const st = state?.stages?.[policy.commit.after];
+      if (!(st && st.status === 'done' && st.verdict === 'pass')) return deny(`No commit until stage "${policy.commit.after}" of a run has passed. Finish that stage first.`);
+      if (!state.branch) return deny('No commit: the current branch could not be read.');
+      if (policy.commit.protectedBranches.includes(state.branch)) return deny(`No commit on "${state.branch}". Work on a branch made for the task.`);
+      if (policy.commit.branchPattern && !new RegExp(policy.commit.branchPattern).test(state.branch)) return deny(`No commit on "${state.branch}": a task branch here is named ${policy.commit.branchHint || policy.commit.branchPattern}. Rename it with \`git branch -m <name>\` and commit again.`);
+    }
     if (c.opaque) return finish('gated', 'The command hides what it runs (inline code, a nested shell, or an option that starts another program).');
   } else if (Object.hasOwn(policy.tools, tool)) {
     const t = policy.tools[tool];
@@ -146,6 +182,16 @@ function realParent(p) {
   }
 }
 
+/** The branch that HEAD names, or null when it names none or cannot be read. Follows a worktree's `.git` file. */
+function branchOf(projectDir) {
+  try {
+    let dir = path.join(projectDir, '.git');
+    if (fs.statSync(dir).isFile()) dir = path.resolve(projectDir, /^gitdir: (.+)$/m.exec(fs.readFileSync(dir, 'utf8'))[1].trim());
+    const m = /^ref: refs\/heads\/(.+)$/m.exec(fs.readFileSync(path.join(dir, 'HEAD'), 'utf8'));
+    return m ? m[1].trim() : null;
+  } catch { return null; }
+}
+
 function main() {
   let input, policy;
   try {
@@ -162,7 +208,18 @@ function main() {
     let run = null;
     try { run = fs.readFileSync(path.join(runsDir, 'ACTIVE'), 'utf8').trim() || null; } catch (e) { if (e.code !== 'ENOENT') throw e; }
     if (run && !/^[A-Za-z0-9-]+$/.test(run)) throw new Error('bad run id');
-    const d = decide(policy, input, fs.realpathSync(projectDir), run, realParent);
+    let state = null;
+    if ((policy.commit || policy.handoffs) && run) {
+      // A run record that cannot be read blocks the call, like any other failure here.
+      state = { stages: JSON.parse(fs.readFileSync(path.join(runsDir, run, 'run.json'), 'utf8')).stages || {}, ...(policy.commit ? { branch: branchOf(projectDir) } : {}) };
+    }
+    if (policy.models && run) {
+      // The table the run script wrote. Missing is not an error here: the decision says to run `models` first. A file that is there and cannot be read blocks.
+      let models = null;
+      try { models = JSON.parse(fs.readFileSync(path.join(runsDir, run, 'models.json'), 'utf8')).roles || null; } catch (e) { if (e.code !== 'ENOENT') throw e; }
+      state = { ...(state || {}), models };
+    }
+    const d = decide(policy, input, fs.realpathSync(projectDir), run, realParent, state);
     if (!d) return;
     if (run) {
       audit(path.join(runsDir, run), {

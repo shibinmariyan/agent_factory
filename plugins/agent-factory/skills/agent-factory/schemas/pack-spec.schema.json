@@ -254,6 +254,27 @@
           "deliverables": {
             "$ref": "#/$defs/lines"
           },
+          "conditionalSkills": {
+            "type": "array",
+            "maxItems": 6,
+            "description": "Skills this role loads only when a condition holds. Not also listed under skills.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "skill",
+                "when"
+              ],
+              "properties": {
+                "skill": {
+                  "$ref": "#/$defs/id"
+                },
+                "when": {
+                  "$ref": "#/$defs/line"
+                }
+              }
+            }
+          },
           "skills": {
             "type": "array",
             "maxItems": 6,
@@ -299,6 +320,12 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 4
+          },
+          "modelStep": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3,
+            "description": "How many model tiers below the strongest allowed tier this role runs on. 0 is the strongest. Set it for every role or for none."
           },
           "actions": {
             "$ref": "#/$defs/actionMap"
@@ -385,6 +412,14 @@
       "$ref": "#/$defs/actionMap",
       "description": "Pack-wide action policy. May only tighten the baseline."
     },
+    "orchestration": {
+      "type": "array",
+      "maxItems": 40,
+      "items": {
+        "$ref": "#/$defs/line"
+      },
+      "description": "Team packs: how the orchestrator works, beyond running the stages (intake, sizing, records, what it tells the user). Instructions only."
+    },
     "coordination": {
       "type": "object",
       "additionalProperties": false,
@@ -431,8 +466,57 @@
               },
               "gateAfter": {
                 "$ref": "#/$defs/id"
+              },
+              "verdict": {
+                "description": "The name of a string field in the handoff this stage writes. Its value must be `pass` or `fail`. Stages that come after this one do not start, and the run is not accepted, until it is `pass`.",
+                "type": "string",
+                "pattern": "^[a-zA-Z][a-zA-Z0-9]*$"
+              },
+              "group": {
+                "description": "Stages that share a group may run at the same time. Their roles must differ and their write paths must not overlap.",
+                "$ref": "#/$defs/id"
+              },
+              "optional": {
+                "description": "True when the stage may be left out of a run. The orchestrator leaves it out only through the run script, which records who agreed and why.",
+                "type": "boolean"
+              },
+              "triggers": {
+                "description": "Only on an optional stage. Globs inside the project. When a file changed during the run matches one, the stage is required even if it was left out.",
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 12,
+                "items": {
+                  "type": "string",
+                  "maxLength": 120
+                }
               }
             }
+          }
+        },
+        "commitAfter": {
+          "description": "The id of a required stage with a `verdict`. The orchestrator commits the run's changes after it has passed, and the policy hook denies a commit before that.",
+          "$ref": "#/$defs/id"
+        },
+        "ignoredPaths": {
+          "description": "Folders that tools write to on their own, such as a code graph or test coverage, which the run script's changed-file check ignores. Either `<folder>/**` (one folder in the project) or `**/<name>/**` (every folder with that name). They must not overlap a role's write paths or a stage's triggers.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "string",
+            "pattern": "^(\\*\\*/[A-Za-z0-9._-]+|[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*)/\\*\\*$",
+            "maxLength": 120
+          }
+        },
+        "protectedBranches": {
+          "description": "Only with `commitAfter`. Branches the hook refuses a commit on during a run. Default: main and master.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]*$",
+            "maxLength": 80
           }
         },
         "handoffs": {
@@ -493,6 +577,45 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 5
+        },
+        "modelCap": {
+          "type": "string",
+          "enum": [
+            "fable",
+            "opus",
+            "sonnet",
+            "haiku"
+          ],
+          "description": "No role runs above this tier."
+        },
+        "modelFloor": {
+          "type": "string",
+          "enum": [
+            "fable",
+            "opus",
+            "sonnet",
+            "haiku"
+          ],
+          "description": "No role runs below this tier."
+        },
+        "roleHandoffs": {
+          "type": "boolean",
+          "description": "Each role writes its stage's handoff into the run's inbox; the hook allows that one file and refuses the orchestrator. The run script checks it and copies it into handoffs. Not for a role with several instances."
+        },
+        "replyLimit": {
+          "type": "integer",
+          "minimum": 200,
+          "maximum": 20000,
+          "description": "Most characters in a role's reply to the orchestrator. An instruction; the usage command reports a longer reply."
+        },
+        "branchPattern": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Pattern a task branch name must match before the hook lets a commit through. Needs commitAfter."
+        },
+        "branchHint": {
+          "$ref": "#/$defs/line",
+          "description": "The branch naming rule in plain words, shown to the orchestrator and in the refusal."
         }
       }
     },
@@ -806,7 +929,9 @@
                     "action-denied",
                     "flag-written",
                     "run-accepted",
-                    "run-not-accepted"
+                    "run-not-accepted",
+                    "stage-not-run",
+                    "stage-run"
                   ]
                 },
                 "value": {
@@ -1120,6 +1245,37 @@
           "files": {
             "$ref": "#/$defs/files"
           }
+        }
+      }
+    },
+    "readme": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Extra README text for this pack: sections of plain lines, and limitations added to the generated list. Text only; nothing checks it.",
+      "properties": {
+        "sections": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "title",
+              "lines"
+            ],
+            "properties": {
+              "title": {
+                "type": "string",
+                "maxLength": 80
+              },
+              "lines": {
+                "$ref": "#/$defs/lines"
+              }
+            }
+          }
+        },
+        "limitations": {
+          "$ref": "#/$defs/lines"
         }
       }
     }

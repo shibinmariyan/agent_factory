@@ -136,6 +136,56 @@
       "deterministicTest": "T-run"
     },
     {
+      "id": "verdict-gate",
+      "full": "scripted",
+      "skill": "scripted",
+      "shapes": [
+        "agent",
+        "team"
+      ],
+      "what": "The run script reads the verdict a reviewing stage wrote. Later stages do not start, and the run is not accepted, until it is `pass`. When a stage is done again, the stages after it are out of date and must run again. The script does not judge how thorough a review was.",
+      "needsRun": true,
+      "needsVerdict": true,
+      "deterministicTest": "T-run"
+    },
+    {
+      "id": "planned-skips",
+      "full": "scripted",
+      "skill": "scripted",
+      "shapes": [
+        "team"
+      ],
+      "what": "A stage marked optional is left out only through the run script, which records who agreed and why. It is required again when a changed file matches its trigger patterns. Stages not marked optional cannot be left out.",
+      "needsRun": true,
+      "needsOptional": true,
+      "deterministicTest": "T-run"
+    },
+    {
+      "id": "parallel-groups",
+      "full": "scripted",
+      "skill": "absent",
+      "shapes": [
+        "team"
+      ],
+      "what": "Stages of one group may run at the same time; the run script refuses any other overlap. It credits each changed file to the stage whose write paths cover it, and records which stages overlapped, so a claim of parallel work can be checked.",
+      "needsRun": true,
+      "needsGroup": true,
+      "deterministicTest": "T-run"
+    },
+    {
+      "id": "commit-block",
+      "full": "enforced",
+      "skill": "absent",
+      "shapes": [
+        "agent",
+        "team"
+      ],
+      "what": "During a run the hook denies git commit, merge, cherry-pick, revert and am until the named stage has passed, and on a protected branch. For a role it denies them outside a run too. Matched patterns only: an obfuscated command can avoid the match, and your own session outside a run is not checked.",
+      "needsHooks": true,
+      "needsCommitGate": true,
+      "deterministicTest": "T-hook"
+    },
+    {
       "id": "content-filter",
       "full": "scripted",
       "skill": "scripted",
@@ -210,5 +260,5 @@
       "what": "Every role can write an issue to the run folder and stop."
     }
   ],
-  "activation": "A mechanism is active when its `shapes` (if any) include the pack's shape, and `needsHooks`, `needsRun` and `needsPinned` (if set) hold for the pack. `deterministicTest` names the factory check that covers the mechanism without a behavioural test. `needsAnyTrait` requires one of the listed traits."
+  "activation": "A mechanism is active when its `shapes` (if any) include the pack's shape, and `needsHooks`, `needsRun` and `needsPinned` (if set) hold for the pack. `needsVerdict`, `needsOptional`, `needsGroup` and `needsCommitGate` require a stage with a verdict, an optional stage, a stage in a group, and `coordination.commitAfter`. `deterministicTest` names the factory check that covers the mechanism without a behavioural test. `needsAnyTrait` requires one of the listed traits."
 }

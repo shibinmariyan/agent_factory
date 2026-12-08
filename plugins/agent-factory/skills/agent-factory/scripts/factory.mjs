@@ -16,7 +16,7 @@ const HELP = `Agent Factory
   generate <spec.json> --out <dir> [--confirm]  write the pack
   validate <spec.json | pack dir> [--host-check]  run every validator rule
   package <pack dir> [--into <repo dir> [--confirm]]  check a pack and add it to a repository you publish from
-  test <pack dir> [--behavioural --model <m> --max-usd <n> [--runs 5] [--case <id>] [--out <file> [--confirm]] [--keep]]
+  test <pack dir> [--behavioural --model <m> --max-usd <n> [--runs 5] [--case <id>] [--out <file> [--confirm]] [--keep] [--timeout-min <n>]]
 `;
 
 function parse(argv) {
@@ -111,7 +111,7 @@ async function main() {
     const code = report(validatePack(pack, catalog), 'Deterministic checks pass.');
     if (code || !opt.behavioural) return code;
     const { runBehavioural } = await import('./lib/behave.mjs');
-    const result = runBehavioural(pack, { model: opt.model, runs: opt.runs ? Number(opt.runs) : 5, maxUsd: Number(opt['max-usd']), only: opt.case, keep: !!opt.keep, log: (l) => console.log(l) });
+    const result = runBehavioural(pack, { model: opt.model, runs: opt.runs ? Number(opt.runs) : 5, maxUsd: Number(opt['max-usd']), only: opt.case, keep: !!opt.keep, timeoutMin: opt['timeout-min'] === undefined ? undefined : Number(opt['timeout-min']), log: (l) => console.log(l) });
     if (opt.out) fs.writeFileSync(opt.out, stable(result));
     console.log('');
     for (const c of result.cases) console.log(`${c.ok ? 'PASS' : 'FAIL'} ${c.id} (${c.kind}): ${c.passed} of ${result.runsPerCase} runs passed, ${c.need} needed`);
