@@ -6,11 +6,6 @@ It is for a developer or a small team who want a second pair of eyes on a change
 
 The pack contains 1 orchestrator, 8 role subagents, 13 skills, a policy hook that checks every tool call, and a run script that records each stage. It is a Claude Code plugin, and this repository is also the marketplace that lists it.
 
-<a id="status"></a>
-
-> [!WARNING]
-> **Status: 0.4.1-pre.1, a pre-release. No run has reached a commit yet.** 5 of the pack's 58 claims about what it controls are below their minimum, so there is no stable version. [GOVERNANCE.md](GOVERNANCE.md) lists each one. See [Measured results](#measured-results) for what has been run.
-
 ## Contents
 
 - [Quick start](#quick-start)
@@ -68,7 +63,7 @@ Two things to know before you install:
 | Policy hook | 1 | Checks every tool call of the team before it runs, with no model involved |
 | Run script | 1 | Starts and ends each stage, checks handoffs and changed files, keeps a hash-chained audit log |
 | Policy layers | 3 files | Optional organisation, project and approval files that adjust the policy inside a fixed floor |
-| Tests | 35 | Automated tests of the hook, the run script and the policy layers, run against the published files (`npm test`) and on every push |
+| Tests | 163 | Automated tests of the hook, the run script and the policy layers, run against the published files (`npm test`) and on every push |
 | Behavioural test cases | 8 | Whole-run cases in `pack.spec.json`; one has been run, and it did not pass |
 
 Skills by area:
@@ -226,7 +221,7 @@ One run is an indication, not an average.
 - It passed the security review and QA, with 3 of 3 acceptance criteria verified.
 - It stopped before the commit. The hook refused three of JARVIS's own commands, each stop needed an answer, and the run's money cap was reached. The last refusal was the `git commit` itself: its message held quotes and braces, and the hook read that as a command that hides what it runs.
 - The pack's behavioural test therefore records 0 of 1.
-- Since then the commit is made by the run script, which reads its message from a file. That is checked by Agent Factory's regression tests, not yet by a test in this repository or by a live run.
+- Since then the commit is made by the run script, which reads its message from a file. That is checked by the regression tests in this repository, not yet by a live run.
 - The deterministic checks of the generated pack (validator, reproducible build, hook and run-script tests) passed.
 
 Tokens for that run, read by the run script from the host's records, up to the QA pass:
@@ -248,7 +243,7 @@ JARVIS used 69% of the tokens. An earlier run with JARVIS on Opus stopped at QA;
 
 The ones most likely to affect you:
 
-- **No run has reached a commit yet.** This is a preview.
+- **This is a pre-release, and no run has reached a commit yet.** This is version 0.4.1-pre.1. 5 of the pack's 58 claims about what it controls are below their minimum, and [GOVERNANCE.md](GOVERNANCE.md) lists each one. [Measured results](#measured-results) says what has been run.
 - **Write paths are fixed in the pack.** Each role's folders are set when the pack is generated (for example `backend/**`, `frontend/**`). If your project uses a different layout, a role's work fails its path check. A policy file can add a folder to a role that already writes code.
 - **Command matching can be bypassed.** Turn on your host's sandbox. It does not protect files inside your project, the run folder and its records included.
 - **A pass is a model's judgement.** E.D.I.T.H. and KAREN are models. Read the diff yourself before you merge or deploy.
@@ -268,11 +263,12 @@ npm test
 | Tests | Count | What they run |
 |---|---:|---|
 | `tests/policy-layers.test.mjs` | 22 | The organisation, project and approval files, against the real hook and run script |
+| `tests/regression/team-pack.test.mjs` | 128 | The hook and the run script, case by case: write paths, secrets, gates, the changed-file check, the review stage, the commit step |
 | `tests/regression/hidden-commands.test.mjs` | 13 | Commands that hide what they run (`node -e`, `python3 -c`, `bash -c`, `eval`, `find -exec`): a role is asked first, and the main session is refused during a run |
 
 The tests start the published `hooks/policy.mjs` and `scripts/run.mjs` as processes against a sample project in a temporary folder. They call no model and use no network.
 
-What they do not cover yet: the larger regression suite for the hook and the run script (128 cases) is kept in Agent Factory and is not in this repository. It needs a file of made-up, credential-shaped samples for the secret scan, and GitHub's push protection refuses that file until the exception in `.github/secret_scanning.yml` is on the default branch. A passing test shows that a rule answers as written. It does not show how a live run behaves: see [Measured results](#measured-results).
+A passing test shows that a rule answers as written. It does not show how a live run behaves: see [Measured results](#measured-results).
 
 ## Documentation map
 
