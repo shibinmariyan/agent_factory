@@ -629,3 +629,16 @@ test('team: a role\'s description goes to the agent file\'s frontmatter and its 
   // Without a description the objective is used, as before.
   assert.equal(parseFrontmatter(files['agents/writer.md']).data.description, example().roles.find((r) => r.id === 'writer').objective);
 });
+
+// Found in the Sonnet run of 2026-12-08: the pack's last step, the commit, was refused because of its message.
+test('hook: a commit message with an escaped quote is asked about as a hidden command; a plain message is not', async () => {
+  const { segments, normalise } = await lib('../../templates/shared/hooks/classify.mjs');
+  const hidden = (c) => segments(c).some((seg) => normalise(seg).opaque);
+  const refused = 'git commit -m "MT-1: add GET /health returning the service version" -m "Returns {\\"version\\": ...} read from backend/package.json, with tests." -m "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"';
+  assert.equal(hidden(refused), true, 'the command the run was refused on');
+  const plain = 'git commit -m "MT-1: add GET /health returning the service version" -m "Returns the version read from backend/package.json, with tests." -m "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"';
+  assert.equal(hidden(plain), false);
+  assert.equal(segments(plain).length, 1);
+  assert.equal(sh(refused, null), 'ask');
+  assert.notEqual(sh(plain, null), 'ask');
+});
