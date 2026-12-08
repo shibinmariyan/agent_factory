@@ -628,3 +628,68 @@ test('T-run: a handoff field over its declared length is refused when the handof
   fs.writeFileSync(path.join(dir(), 'inbox/draft.json'), JSON.stringify({ ...DRAFT, [field.name]: field.type === 'string' ? over : [over] }));
   assert.match(run('end', 'draft').stderr, new RegExp(`field "${field.name}" is longer than ${field.maxLength || 20000} characters`));
 });
+
+// D68: the changed-file check is the control. The role's `changed` list is checked against what the script measured, and a file no stage owns blocks acceptance.
+function changedPack() {
+  const { out } = ownHandoffs((x) => { x.coordination.handoffs.find((h) => h.id === 'draft').fields.push({ name: 'changed', type: 'string-list', maxLength: 4000 }); });
+  const pack = tmp(), proj = repo(); writePack(pack, out);
+  const script = path.join(pack, 'skills/doc-pair/scripts/run.mjs');
+  const run = (...a) => spawnSync(process.execPath, [script, ...a], { cwd: proj, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: proj, AGENT_FACTORY_RECORDS: tmp() } });
+  const dir = () => path.join(proj, '.agent-factory/runs/doc-pair', fs.readFileSync(path.join(proj, '.agent-factory/runs/doc-pair/ACTIVE'), 'utf8').trim());
+  const put = (rel, text) => { fs.mkdirSync(path.dirname(path.join(proj, rel)), { recursive: true }); fs.writeFileSync(path.join(proj, rel), text); };
+  const inbox = (stage, data) => fs.writeFileSync(path.join(dir(), `inbox/${stage}.json`), JSON.stringify(data));
+  return { out, proj, run, dir, put, inbox };
+}
+test('T-run: a formatter rewrites a file the role did not list; the stage is refused and the message names the file', () => {
+  const p = changedPack();
+  p.put('docs/other.md', 'a  b\n');
+  assert.equal(p.run('start').status, 0); assert.equal(p.run('begin', 'draft').status, 0);
+  p.put('docs/usage.md', 'usage\n');
+  p.put('docs/other.md', 'a b\n'); // the formatter
+  p.inbox('draft', { ...DRAFT, changed: ['docs/usage.md'] });
+  const refused = p.run('end', 'draft');
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stderr, /changed a file its handoff does not list under "changed": docs\/other\.md/);
+  // A list padded with a file that did not change is refused too.
+  assert.equal(p.run('begin', 'draft').status, 0);
+  p.put('docs/usage.md', 'usage 2\n');
+  p.inbox('draft', { ...DRAFT, changed: ['docs/usage.md', 'docs/never.md'] });
+  assert.match(p.run('end', 'draft').stderr, /lists under "changed" a file this stage did not change: docs\/never\.md/);
+});
+test('T-run: a file a tool wrote outside the write paths is refused, and the message names the folder and the ignored-paths list', () => {
+  const p = changedPack();
+  assert.equal(p.run('start').status, 0); assert.equal(p.run('begin', 'draft').status, 0);
+  p.put('docs/usage.md', 'usage\n'); p.put('reports/lint/out.txt', 'x\n');
+  p.inbox('draft', { ...DRAFT, changed: ['docs/usage.md', 'reports/lint/out.txt'] });
+  assert.match(p.run('end', 'draft').stderr, /changed outside the role's write paths: reports\/lint\/out\.txt\. If a tool writes the folder `reports\/lint\/` .*the fix is the pack's ignored-paths list, which only the user changes/);
+});
+test('T-run: a file changed between stages is detected and blocks acceptance until the user allows it by name', () => {
+  const p = changedPack();
+  assert.equal(p.run('start').status, 0); assert.equal(p.run('begin', 'draft').status, 0);
+  p.put('docs/usage.md', 'usage\n');
+  p.inbox('draft', { ...DRAFT, changed: ['docs/usage.md'] });
+  assert.equal(p.run('end', 'draft').status, 0);
+  p.put('src/sneak.js', 'x\n'); // nobody's stage is running
+  assert.equal(p.run('skip', 'api', '--by', 'Sam', '--why', 'no', 'API', 'pages').status, 0);
+  const begun = p.run('begin', 'review');
+  assert.equal(begun.status, 0, begun.stderr);
+  assert.match(begun.stdout, /1 file\(s\) changed between stages, outside any role's stage: src\/sneak\.js/);
+  p.inbox('review', PASS);
+  assert.equal(p.run('end', 'review').status, 0);
+  assert.equal(p.run('approve', 'publish', '--by', 'Sam').status, 0);
+  assert.equal(p.run('begin', 'polish').status, 0); assert.equal(p.run('end', 'polish').status, 0);
+  for (const caller of ['writer', 'reviewer']) audit(p.dir(), { time: 't', caller, tool: 'Read', categories: ['read'], decision: 'pass', input: 'h' });
+  const refused = p.run('accept');
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stderr, /changed outside any stage: src\/sneak\.js\..*only the user runs it, in a terminal: node \S+run\.mjs accept --allow src\/sneak\.js/);
+  const ok = p.run('accept', '--allow', 'src/sneak.js');
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(ok.stdout, /allowed by the user: src\/sneak\.js/);
+});
+test('T-hook: `accept --allow` is refused to the main session and to a role', () => {
+  const { policy } = ownHandoffs();
+  const ask = (agent) => decide(policy, { tool_name: 'Bash', tool_input: { command: 'node /p/skills/doc-pair/scripts/run.mjs accept --allow src/sneak.js' }, ...(agent ? { agent_type: agent } : {}) }, '/proj', 'r1', (x) => x, { stages: {} });
+  assert.equal(ask(null).decision, 'deny'); assert.match(ask(null).reason, /is the user's alone, run in a terminal/);
+  assert.equal(ask('doc-pair:writer').decision, 'deny');
+  assert.notEqual(decide(policy, { tool_name: 'Bash', tool_input: { command: 'node /p/skills/doc-pair/scripts/run.mjs accept' } }, '/proj', 'r1', (x) => x, { stages: {} })?.decision, 'deny');
+});

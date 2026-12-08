@@ -259,6 +259,8 @@ function teamFiles(spec, catalog, view, files) {
       `A stage may be retried ${coord.maxRetries} time${coord.maxRetries === 1 ? '' : 's'} after a failed check, and sent back for fixes ${coord.maxFixCycles} time${coord.maxFixCycles === 1 ? '' : 's'}. The run script refuses more.`,
       ...(coord.stages.some((s) => s.group) ? ['Tell the user that stages ran at the same time only when `node scripts/run.mjs accept` or `status` says they did.'] : []),
       'While a run is active, the pack\'s policy hook also checks your own tool calls. If a call is denied, do not look for another way; tell the user.',
+      'During a run you change no file with a file tool except `plan.md` and `decisions.md` in the run folder, and your shell is the run script, the git commands the stages name, and commands that read. The hook refuses the rest.',
+      'If `accept` says a file changed outside any stage, show the user that file\'s diff and the exact `accept --allow` command it printed, and stop. Only the user runs that command, in a terminal; the hook refuses it to you. Name every file allowed this way in your summary.',
     ],
   });
   files[`skills/${name}/SKILL.md`] = render(tpl('team/SKILL.md.tpl'), view);

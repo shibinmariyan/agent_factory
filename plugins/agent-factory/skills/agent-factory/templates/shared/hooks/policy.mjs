@@ -133,6 +133,7 @@ export function decide(policy, input, projectDir, run, real = (p) => p, state = 
     const plain = String(args.command ?? '').replace(/["'\\]/g, '');
     const touchesRun = /run\.mjs|\.agent-factory|(^|[\s/])(approvals|receipts|snapshots)(\/|\s|$)|audit\.jsonl|run\.json|(^|[\s/])ACTIVE(\s|$)/.test(plain);
     if (touchesRun && caller !== 'orchestrator') return deny('A role does not run the pack\'s run script or touch the run folder through the shell.');
+    if (touchesRun && /\baccept\b[^;|&]*--allow\b/.test(plain)) return deny('`accept --allow` is the user\'s alone, run in a terminal. Show the user the file\'s diff and the exact command, and wait.');
     // The orchestrator may run the run script, as one plain command and nothing else.
     if (touchesRun && !/^\s*node\s+[^\s;|&<>$`()]*run\.mjs(\s+[\p{L}\p{N}._@:-]+)*\s*$/u.test(plain)) return deny('The run folder is changed only by the pack\'s run script, called as one plain command.');
     for (const seg of segments(shown)) {

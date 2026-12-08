@@ -382,10 +382,22 @@ function endStage(stageId) {
   const mates = (st.ranWith || []).map(stageOf), theirs = pathsOf(mates);
   const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((f) => before[f] !== after[f] && (allowed.some((re) => re.test(f)) || !theirs.some((re) => re.test(f)))).sort();
   const outside = changed.filter((f) => !allowed.some((re) => re.test(f)));
-  const problems = outside.map((f) => `changed outside the role's write paths${mates.length ? ` and those of ${mates.map((m) => m.id).join(', ')}, which ran at the same time` : ''}: ${f}`);
+  // D68: when a tool, not the role, wrote the file (a cache, a report, a build), the way out is the pack's ignored-paths list, and only the user changes it.
+  const folder = (f) => (f.includes('/') ? `the folder \`${f.slice(0, f.lastIndexOf('/'))}/\`` : 'that file');
+  const problems = outside.map((f) => `changed outside the role's write paths${mates.length ? ` and those of ${mates.map((m) => m.id).join(', ')}, which ran at the same time` : ''}: ${f}. If a tool writes ${folder(f)} (a cache, a report, build output), the fix is the pack's ignored-paths list, which only the user changes; no role and not the orchestrator adds to it`);
   const banned = cfg.forbiddenPaths.map(glob);
   problems.push(...changed.filter((f) => banned.some((re) => re.test(f))).map((f) => `changed a path that policy forbids: ${f}`));
   if (stage.writes) problems.push(...(cfg.roleHandoffs && !run.state.solo ? captureInbox(run, stage) : handoffProblems(run, stage.writes)));
+  // D68: a handoff that has a `changed` field must list exactly the files the script measured for this stage. Nothing is taken on the role's word.
+  if (stage.writes && (own(cfg.handoffs, stage.writes) || []).some((f) => f.name === 'changed' && f.type === 'string-list')) {
+    let listed = null;
+    try { listed = readJson(path.join(run.dir, 'handoffs', `${stage.writes}.json`)).changed; } catch { /* reported by the handoff check */ }
+    if (Array.isArray(listed)) {
+      const said = new Set(listed.map((x) => String(x).trim().replace(/^\.\//, '')));
+      problems.push(...changed.filter((f) => !said.has(f)).map((f) => `the stage changed a file its handoff does not list under "changed": ${f}. If the role did not mean to change it (a formatter, a generator), put the file back; otherwise list it`));
+      problems.push(...[...said].filter((f) => !changed.includes(f)).map((f) => `the handoff lists under "changed" a file this stage did not change: ${f}. List each path exactly, from the project root, and nothing else`));
+    }
+  }
   let verdict;
   if (stage.verdict && !problems.length) {
     verdict = readJson(path.join(run.dir, 'handoffs', `${stage.writes}.json`))[stage.verdict];
@@ -479,8 +491,12 @@ const commands = {
     writeJson(path.join(run.dir, 'flags', `${stage.id}.${n}.json`), { stage: stage.id, text });
     console.log('Flag recorded. Stop and tell the user.');
   },
-  accept() {
+  accept(...rest) {
     const run = current(), problems = [];
+    // D68: only the user allows a file changed outside every stage, from a terminal. The hook refuses this option to the main session.
+    const allowNow = rest.flatMap((a, i) => (a === '--allow' && rest[i + 1] ? [rest[i + 1].replace(/^\.\//, '')] : []));
+    if (rest.includes('--allow') && !allowNow.length) fail('Name the file: accept --allow <file> [--allow <file> ...]', 64);
+    if (allowNow.length) { run.state.allowed = [...new Set([...(run.state.allowed || []), ...allowNow])].sort(); save(run); }
     const lastStage = cfg.stages.at(-1).id, between = [];
     const out = [];
     for (const s of cfg.stages) {
@@ -499,6 +515,9 @@ const commands = {
     }
     const last = path.join(run.dir, 'snapshots', 'last.json');
     if (fs.existsSync(last)) { const a = readJson(last), b = snapshot(); between.push(...[...new Set([...Object.keys(a), ...Object.keys(b)])].filter((f) => a[f] !== b[f])); }
+    const allowed = new Set(run.state.allowed || []), script = path.relative(project, fileURLToPath(import.meta.url)).split(path.sep).join('/');
+    const loose = [...new Set(between)].filter((f) => !allowed.has(f)).sort();
+    problems.push(...loose.map((f) => `changed outside any stage: ${f}. No role's stage owns this change. Show the user \`git diff -- ${f}\` and this command; only the user runs it, in a terminal: node ${script} accept --allow ${f}`));
     problems.push(...auditProblems(run));
     if (problems.length) fail(`The run cannot be accepted:\n- ${problems.join('\n- ')}`);
     run.state.status = 'accepted'; run.state.finished = new Date().toISOString(); save(run);
@@ -506,7 +525,7 @@ const commands = {
     const together = overlaps(run);
     if (cfg.stages.some((s) => s.group)) console.log(together.length ? `Ran at the same time: ${together.join('; ')}` : 'No stages ran at the same time in this run. Do not tell the user that any did.');
     if (out.length) console.log(`Left out of this run: ${out.join('; ')}`);
-    if (between.length) console.log(`Note: these files changed outside any role's stage: ${[...new Set(between)].sort().slice(0, 40).join(', ')}`);
+    if (allowed.size) console.log(`Changed outside any stage and allowed by the user: ${[...allowed].join(', ')}. Name each in your summary.`);
     console.log(run.state.solo
       ? `Run ${run.id} accepted in solo mode: every stage that ran has a receipt, every verdict is pass and every gate is approved. No policy hook or separate role agent was used, so nothing was enforced.`
       : `Run ${run.id} accepted: every stage that ran has a receipt, every verdict is pass, every gate is approved, and the log is intact.`);
@@ -559,7 +578,7 @@ const commands = {
       run = { id: pick, dir: path.join(runsDir, pick), state: readJson(path.join(runsDir, pick, 'run.json')) };
     } else run = current();
     const dir = given ? path.resolve(given) : recordsDir();
-    const out = { run: run.id, takenAt: new Date().toISOString(), rows: [], total: null };
+    const out = { run: run.id, takenAt: new Date().toISOString(), rows: [], total: null, allowedFiles: run.state.allowed || [] };
     if (!fs.existsSync(dir)) out.unavailable = 'the host keeps no agent records where this script looks for them';
     else try { out.rows = usageRows(run, dir); } catch (e) { out.unavailable = `the host's records could not be read: ${e.message}`; }
     const measured = out.rows.filter((r) => r.source === 'measured');
