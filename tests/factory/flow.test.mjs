@@ -580,12 +580,13 @@ test('T-usage: the orchestrator is counted from the reply that loaded the pack, 
   assert.match(run('usage', '--records', dir).stdout, /orchestrator: in 10, out 20, .*counted from the run start/);
 });
 
-// D62: the run script refuses to end a stage whose role replied over the limit, and checks every handoff field's length.
-test('T-run: a reply over the limit is refused and leaves the stage running; a shorter one passes; no record is reported, not refused', () => {
+// D64 (replaces the refusal of D62): the run script measures the reply and flags one over the limit; it refuses only handoff fields.
+test('T-run: a reply over the limit is recorded and flagged, not refused; one within it is recorded; no record is reported', () => {
   const { out } = ownHandoffs();
   const pack = tmp(), proj = repo(), recs = tmp(); writePack(pack, out);
   const run = (...a) => spawnSync(process.execPath, [path.join(pack, 'skills/doc-pair/scripts/run.mjs'), ...a], { cwd: proj, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: proj, AGENT_FACTORY_RECORDS: recs } });
   const dir = () => path.join(proj, '.agent-factory/runs/doc-pair', fs.readFileSync(path.join(proj, '.agent-factory/runs/doc-pair/ACTIVE'), 'utf8').trim());
+  const receipt = () => JSON.parse(fs.readFileSync(path.join(dir(), 'receipts/draft.json'), 'utf8')).reply;
   const sub = path.join(recs, 'session-1', 'subagents'); fs.mkdirSync(sub, { recursive: true });
   const said = (n, chars, role = 'doc-pair:writer') => {
     fs.writeFileSync(path.join(sub, `agent-a${n}.meta.json`), JSON.stringify({ agentType: role }));
@@ -594,19 +595,22 @@ test('T-run: a reply over the limit is refused and leaves the stage running; a s
   assert.equal(run('start').status, 0); assert.equal(run('begin', 'draft').status, 0);
   fs.writeFileSync(path.join(dir(), 'inbox/draft.json'), JSON.stringify(DRAFT));
   said(1, 2001);
-  const refused = run('end', 'draft');
-  assert.notEqual(refused.status, 0);
-  assert.match(refused.stderr, /not ended: the reply of writer was 2001 characters, and the limit is 2000\. The stage is still running/);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(dir(), 'run.json'), 'utf8')).stages.draft.status, 'running');
-  assert.ok(!fs.existsSync(path.join(dir(), 'handoffs/draft.json')), 'a refused reply must not accept the handoff');
-  // Another role's long reply is not this stage's.
+  const long = run('end', 'draft');
+  assert.equal(long.status, 0, long.stderr);
+  assert.match(long.stdout, /Reply: 2001 of 2000 characters, over the limit\. Recorded, not refused\./);
+  assert.deepEqual(receipt(), { chars: 2001, limit: 2000, over: true });
+  assert.ok(fs.existsSync(path.join(dir(), 'handoffs/draft.json')), 'a long reply must not hold back the handoff');
+  assert.match(run('usage', '--records', recs).stdout, /writer \/ draft .*reply 2001 characters: over the limit of 2000/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir(), 'usage.json'), 'utf8')).rows.find((r) => r.who === 'writer').replyOver, true);
+  // Another role's long reply is not this stage's, and a later reply within the limit is the one that counts.
   said(2, 9000, 'doc-pair:reviewer');
-  // The role is started again and replies within the limit: its later record is the one that counts.
+  assert.equal(run('begin', 'draft').status, 0);
+  fs.writeFileSync(path.join(dir(), 'inbox/draft.json'), JSON.stringify(DRAFT));
   said(3, 2000);
   const ok = run('end', 'draft');
   assert.equal(ok.status, 0, ok.stderr);
   assert.match(ok.stdout, /Reply: 2000 of 2000 characters\./);
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir(), 'receipts/draft.json'), 'utf8')).reply, { chars: 2000 });
+  assert.deepEqual(receipt(), { chars: 2000, limit: 2000, over: false });
   // With no record of the role the script says so and does not refuse: the format is the host's, not the pack's.
   fs.rmSync(sub, { recursive: true });
   assert.equal(run('begin', 'draft').status, 0);

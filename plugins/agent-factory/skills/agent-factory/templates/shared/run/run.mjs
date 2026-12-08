@@ -276,7 +276,7 @@ function usageRows(run, dir) {
 const recordsDir = () => process.env.AGENT_FACTORY_RECORDS || path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects', path.resolve(project).replace(/[^A-Za-z0-9]/g, '-'));
 
 /**
- * The length of the reply the stage's role last gave the orchestrator, read from the host's record of that role (D62).
+ * The length of the reply the stage's role last gave the orchestrator, read from the host's record of that role (D62, D64).
  * Returns { chars } or { unchecked: why }. The record format is not a documented interface, so a record that
  * cannot be found or read is reported, never guessed at and never a reason to refuse.
  */
@@ -371,9 +371,9 @@ function endStage(stageId) {
   const run = current(), stage = stageOf(stageId);
   const st = run.state.stages[stage.id];
   if (st?.status !== 'running') fail(`Stage ${stage.id} is not running.`);
-  // The reply limit is checked first, and a reply over it leaves the stage running: the work is not redone, only the reply.
-  const said = cfg.replyLimit && !run.state.solo ? lastReply(stage, Date.parse((st.spans || []).at(-1)?.began ?? run.state.started)) : null;
-  if (said && said.chars > cfg.replyLimit) fail(`Stage ${stage.id} is not ended: the reply of ${stage.role} was ${said.chars} characters, and the limit is ${cfg.replyLimit}. The stage is still running and its files stay as they are. Start ${stage.role} again for this stage and ask for one thing only: its reply again, within the limit, changing no file. Then run \`end ${stage.id}\` again.`);
+  // The reply is measured, not refused (D64): by now the orchestrator has already read it, so a refusal would only add a role start.
+  const read = cfg.replyLimit && !run.state.solo ? lastReply(stage, Date.parse((st.spans || []).at(-1)?.began ?? run.state.started)) : null;
+  const said = read && (read.unchecked ? read : { chars: read.chars, limit: cfg.replyLimit, over: read.chars > cfg.replyLimit });
   const span = (st.spans || []).at(-1); if (span && !span.ended) span.ended = new Date().toISOString();
   const before = readJson(path.join(run.dir, 'snapshots', `${stage.id}.json`)), after = snapshot();
   writeJson(path.join(run.dir, 'snapshots', 'last.json'), after);
@@ -400,7 +400,7 @@ function endStage(stageId) {
   st.status = 'done'; if (stage.verdict) st.verdict = verdict; run.state.logCount = Math.max(run.state.logCount || 0, logLines(run).length); save(run);
   writeJson(path.join(run.dir, 'receipts', `${stage.id}.json`), { stage: stage.id, role: stage.role, changed, changedBefore: st.changedBefore || [], handoff: stage.writes ? artifactSha(run, `handoffs/${stage.writes}.json`) : null, retries: st.retries, fixCycles: st.fixCycles, ...(said ? { reply: said } : {}), ...(stage.verdict ? { verdict } : {}), ...(mates.length ? { ranWith: st.ranWith } : {}) });
   console.log(`Stage ${stage.id} passed its checks. ${changed.length} file(s) changed.`);
-  if (said) console.log(said.unchecked ? `Reply length not checked: ${said.unchecked}.` : `Reply: ${said.chars} of ${cfg.replyLimit} characters.`);
+  if (said) console.log(said.unchecked ? `Reply length not checked: ${said.unchecked}.` : `Reply: ${said.chars} of ${cfg.replyLimit} characters${said.over ? ', over the limit. Recorded, not refused' : ''}.`);
   if (stage.verdict) console.log(verdict === 'pass' ? 'Verdict: pass.' : 'Verdict: fail. The stages after this one wait, and the run cannot be accepted, until it passes. Show the user the findings, begin again the stage of the role that did the work, then begin this stage again.');
   for (const s of cfg.stages) { const need = requiredAgain(run, s); if (need.length) console.log(`Stage ${s.id} was left out, but it is required now: ${need.slice(0, 20).join(', ')} changed.`); }
   if (stage.gateAfter) console.log(`Next: gate ${stage.gateAfter}. Show the user: ${cfg.gates[stage.gateAfter].shows}`);
