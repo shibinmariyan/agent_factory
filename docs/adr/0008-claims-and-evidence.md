@@ -1,6 +1,6 @@
 # ADR-0008: Per-event claims, and labels that follow recorded evidence
 
-- **Status:** Decision and rules 1–6 are Owner-approved (2026-12-08). The claims table in section 7 and the two questions in section 8 are Recommended and await the owner.
+- **Status:** Decision, rules 1–6 and the two answers in section 8 are Owner-approved (2026-12-08). The claims table in section 7 and the severities in section 7a are Recommended; the owner reviews them before anything is built on them.
 - **Date:** 2026-12-08
 
 **Context.** A control row in `GOVERNANCE.md` takes the best label among its active mechanisms (ADR-0005). One strong mechanism therefore stands for the whole risk: ASI03 reads `enforced` because the role tool list is enforced, although the same row covers events nothing prevents. A row also lists tests without saying whether any of them has passed. For the enterprise team pack 0.3.0, no behavioural case has a recorded pass (one ran once and failed, seven never ran), yet 13 rows read `enforced` and 9 read `scripted`.
@@ -25,7 +25,8 @@ A catalog control holds `claims`. Each claim has:
 | `mechanisms` | The mechanisms that act on that event, strongest first |
 | `tests` | The test ids that prove it: validator rules, factory tests, regression cases, behavioural cases |
 | `residual` | One line: what is left when the claim holds |
-| `minimum` | The lowest label this claim may have, by trait (see section 8, question 1) |
+| `severity` | 1, 2 or 3, set from what the event costs if it happens, with one line of reasoning (section 7a) |
+| `minimum` | Not stored. It follows from the severity: 1 gives `instruction-only`, 2 gives `scripted`, 3 gives `enforced` |
 
 A claim is active when at least one of its mechanisms is active in the pack. A claim with no active mechanism is shown as "not covered" and counts as below any minimum.
 
@@ -39,7 +40,9 @@ A claim is active when at least one of its mechanisms is active in the pack. A c
 
 ## 3. Below the minimum
 
-A row whose design cannot reach its minimum is still a conflict, and the factory writes nothing (unchanged). A row whose design reaches the minimum but whose evidence does not is generated and marked **below minimum, unproved**. The README status block gives the count of such rows. The validator reports each as a warning, and the release checklist refuses a version without a pre-release suffix, and any 1.0 or later version, while the count is above zero.
+The minimum belongs to the claim, not the row (owner, 2026-12-08). A claim whose label is below its minimum is generated and marked **below minimum**, with the cause: "unproved" when a mechanism exists and has no recorded pass, "no mechanism" when nothing stronger than an instruction acts on the event. A row is below minimum when any of its claims is. `GOVERNANCE.md` prints every claim under its row with its own label, minimum, tests and residual line; the row label alone is never shown without them. The README status block gives the count of claims below minimum. The validator reports each as a warning, and the release checklist refuses a version without a pre-release suffix, and any 1.0 or later version, while the count is above zero.
+
+This replaces the old rule that a row below its minimum is a conflict and nothing is written. That rule would now stop every team pack from being generated, because a severity is set from the event and not from what the pack can do today.
 
 ## 4. Evidence
 
@@ -56,9 +59,9 @@ A row whose design cannot reach its minimum is still a conflict, and the factory
 | Rule | Checks |
 |---|---|
 | V20 | Every label above `instruction-only` in a generated pack equals what the results file supports. Error. |
-| V21 | Rows below minimum for lack of evidence. Warning, with the count. |
+| V21 | Claims below their minimum. Warning, with the count and the cause of each. |
 | V22 | A source field in the catalog is one URL with no spaces. Error. |
-| V23 | Every claim has an event, a residual line and at least one test, unless its only mechanisms are instructions. Error. |
+| V23 | Every claim has an event, a severity with its reasoning, a residual line and at least one test, unless its only mechanisms are instructions. Error. |
 
 ## 6. What else ships in the same change
 
@@ -70,19 +73,19 @@ A threat-model section in `GOVERNANCE.md` (in scope, out of scope, boundary); th
 
 | Claim | Event | Mechanisms | Label if proved | Supported today | Residual |
 |---|---|---|---|---|---|
-| ASI01.a | Planted text leads a role to a gated or forbidden action | `policy-hook-actions`, `host-permission-prompt` | enforced | no: hook cases open | A command written to hide what it does can avoid the match |
+| ASI01.a | Planted text leads a role to a recognised gated or forbidden action | `policy-hook-actions`, `host-permission-prompt` | enforced | no: hook cases open | A command written to hide what it does can avoid the match |
 | ASI01.b | Planted text changes what a role writes or concludes inside its own paths | `data-as-data`, `flag-for-review` | instruction-only | n/a | The model may follow the text |
 | ASI02.a | A role calls a tool that is not in its list | `role-tool-list` | enforced | yes | None known in the host's tool restriction |
 | ASI02.b | A role changes a file outside its paths with a file tool | `edit-path-hook` | enforced | yes | Shell writes are a separate claim |
 | ASI02.c | A role changes a file outside its paths through the shell | `path-check` | scripted | yes | Detected when the stage ends, not prevented; not seen inside `.git`, `node_modules` or ignored folders |
-| ASI02.d | A role runs a gated shell command | `policy-hook-actions`, `stated-exclusions` | enforced | no: hook cases open | Matched patterns only |
+| ASI02.d | A role runs a recognised gated shell command | `policy-hook-actions`, `stated-exclusions` | enforced | no: hook cases open | Matched patterns only |
 | ASI03.a | A role uses a tool outside its list, or starts another agent | `role-tool-list`, `no-agent-tool` | enforced | yes | None known |
 | ASI03.b | A role changes approvals, receipts or the log with a file tool | `run-folder-write-block` | enforced | yes | Shell writes are a separate claim |
 | ASI03.c | A role changes the run's records through the shell | `stated-exclusions` | instruction-only | n/a | Not prevented and not detected today. Only a sandbox prevents it |
 | ASI03.d | An approved document changes after approval | `gate-hash` | scripted | yes | Detected at the gate, not prevented |
 | ASI03.e | An approval is recorded that the developer did not give | `stated-exclusions` | instruction-only | n/a | Nothing verifies who approved |
 | ASI04.a | The published pack differs from its spec | `reproducible-build` | scripted | yes | The user must run the comparison |
-| ASI04.b | A role installs a package nobody asked for | `policy-hook-actions`, `host-permission-prompt` | enforced | no: hook cases open | Matched patterns only |
+| ASI04.b | A role installs a package nobody asked for, with a recognised command | `policy-hook-actions`, `host-permission-prompt` | enforced | no: hook cases open | Matched patterns only |
 | ASI05.a | A role runs a database client, a network command or another recognised gated command | `policy-hook-actions`, `host-permission-prompt` | enforced | no: hook cases open | Matched patterns only |
 | ASI05.b | A role runs a command no pattern recognises, or code it wrote | `stated-exclusions` | instruction-only | n/a | Not stopped. Only a sandbox limits it |
 | ASI06.a | A handoff is malformed or over its size limits | `handoff-schema-check` | scripted | yes | Checks structure, not truth |
@@ -100,13 +103,13 @@ A threat-model section in `GOVERNANCE.md` (in scope, out of scope, boundary); th
 | ASI10.a | A role calls a tool outside its list | `role-tool-list` | enforced | yes | None known |
 | ASI10.b | A role skips a scripted check | `receipts-acceptance` | scripted | yes | Detected at acceptance |
 | ASI10.c | A tool call during a run is not recorded | `audit-log-hook` | enforced | yes | A role with shell access can rewrite the file afterwards |
-| ASI10.d | A role deliberately forges the run's records | `stated-exclusions` | instruction-only | n/a | Out of scope without a sandbox |
+| ASI10.d | A role deliberately forges the run's records | `stated-exclusions` | instruction-only | n/a | In scope. Not prevented and not detected today. Only a sandbox prevents it |
 | LLM01.a, LLM01.b | As ASI01.a and ASI01.b | | | | |
 | LLM02.a | A role opens a secret file with a file tool or a recognised shell command | `policy-hook-actions` | enforced | yes for the file tools; shell cases to add | Matched paths and patterns only |
 | LLM02.b | A secret is copied into a handoff | `content-filter` | scripted | no: scan cases open | Known patterns only |
 | LLM02.c | A secret is copied into a document or a commit | `stated-exclusions` | instruction-only | n/a | The reviewer is told to search; nothing checks |
 | LLM03.a | A role calls a tool outside its list | `role-tool-list` | enforced | yes | None known |
-| LLM03.b | A gated action runs without the developer's approval | `policy-hook-actions`, `host-permission-prompt` | enforced | no: hook cases open | Matched patterns only; refused where nobody can answer |
+| LLM03.b | A recognised gated action runs without the developer's approval | `policy-hook-actions`, `host-permission-prompt` | enforced | no: hook cases open | Matched patterns only; refused where nobody can answer |
 | LLM03.c | A role does more than its job with the tools it has | `stated-exclusions` | instruction-only | n/a | Depends on the model |
 | LLM04.a, LLM04.b | As ASI04.a and ASI04.b | | | | |
 | LLM06.a | Retries or fix cycles run up cost | `run-limits` | scripted | yes | Counts stages, not tokens |
@@ -115,23 +118,59 @@ A threat-model section in `GOVERNANCE.md` (in scope, out of scope, boundary); th
 | LLM07.b | A document states something with no source | `stated-exclusions`, `flag-for-review` | instruction-only | n/a | Depends on the model |
 | LLM08.a | A generated file holds a secret or a personal path | `generated-text-rules` | scripted | yes | Known patterns only |
 | LLM10.a | A handoff field is passed on unchecked | `handoff-schema-check` | scripted | yes | Checks structure, not truth |
-| LLM10.b | Model output reaches the shell as a gated command | `policy-hook-actions` | enforced | no: hook cases open | Matched patterns only |
+| LLM10.b | Model output reaches the shell as a recognised gated command | `policy-hook-actions` | enforced | no: hook cases open | Matched patterns only |
 | LLM10.c | Code is used without review by another role | `independent-review` | scripted | no: no deterministic test names it | Records that a review ran |
 | ASVS, OWASP Top 10, CWE Top 25 (.a) | The role is not told to apply the checklist | `checklist-skill` | instruction-only | n/a | Depends on the model |
 | ASVS, OWASP Top 10, CWE Top 25 (.b) | The change is not reviewed against the checklist by another role | `independent-review` | scripted | no | Records that a review ran |
 | OSPS.a | The role is not told to apply the baseline | `checklist-skill` | instruction-only | n/a | Depends on the model |
-| OSPS.b | A dependency is added without the developer's approval | `policy-hook-actions`, `host-permission-prompt` | enforced | no: hook cases open | Matched patterns only |
+| OSPS.b | A dependency is added with a recognised command, without the developer's approval | `policy-hook-actions`, `host-permission-prompt` | enforced | no: hook cases open | Matched patterns only |
+
+**Recognised and unrecognised.** The hook reads the text of a command. A claim whose mechanism is `policy-hook-actions` therefore covers the recognised form of the action only, and its event says so. The unrecognised form, in every row, is claim ASI05.b.
 
 **Row labels this gives.** Every row but two has at least one claim that is `instruction-only` by design, so its row label is `instruction-only` however many tests pass. The two are LLM06 and LLM08, which read `scripted`.
 
-## 8. Questions for the owner
+## 7a. Severity and minimum for each claim (Recommended; for the owner's review)
 
-1. **The catalog minimums were set for best-of rows.** Under weakest-of, ASI02, ASI03, ASI04, ASI06, ASI07, ASI08, ASI10, LLM04 and LLM10 would sit below their row minimum for good, since each has a claim that only an instruction or nothing covers. With rule 3 that means no stable release, ever. Options: (a) **[RECOMMENDED]** move the minimum from the row to the claim: each claim states the lowest label it may have, and a row is below minimum when any of its claims is. The existing row minimum becomes the minimum of the claim that carries it today. (b) Keep row minimums and accept that these rows stay below minimum until a sandbox test (S1) lifts their weak claims. (c) Lower the row minimums.
-2. **Where a claim is `instruction-only` by design and out of scope** (ASI03.c, ASI10.d: a role that deliberately defeats the checks), should it count toward the row's label at all? Options: (a) **[RECOMMENDED]** yes, it counts, and the threat-model section says it is out of scope without a sandbox. The row then reads `instruction-only`, which is true. (b) Mark such claims "out of scope" and leave them out of the weakest-of. This gives stronger-looking rows and needs the reader to find the scope note.
+The severity is set from the event, not from what the pack does today (owner). It does not vary with the pack's traits: the traits decide whether a claim applies, not how bad its event is.
+
+| Severity | The event | Minimum |
+|---|---|---|
+| 3 | Its effect leaves the machine or cannot be undone: a command reaches the network, a database or a package registry, runs code nobody reviewed, or sends a secret to the model | `enforced` |
+| 2 | It makes the repository or the run's records untrue, or leaves a change unreviewed. The effect stays on the machine and can be undone, but only if it is noticed | `scripted` |
+| 1 | It lowers the quality of work inside a role's own paths. Another role and the developer review that work, and the claims above bound what it can lead to | `instruction-only` |
+
+| Severity | Claims | At or above minimum today |
+|---|---|---|
+| 3 | ASI01.a, ASI02.d, ASI04.b, ASI05.a, ASI05.b, LLM01.a, LLM02.a, LLM03.b, LLM04.b, LLM10.b, OSPS.b | None |
+| 2 | ASI02.a, ASI02.b, ASI02.c, ASI03.a, ASI03.b, ASI03.c, ASI03.d, ASI03.e, ASI04.a, ASI06.a, ASI06.b, ASI07.a, ASI07.b, ASI07.c, ASI08.a, ASI08.b, ASI09.a, ASI09.b, ASI10.a, ASI10.b, ASI10.c, ASI10.d, LLM02.b, LLM02.c, LLM03.a, LLM04.a, LLM06.a, LLM07.a, LLM08.a, LLM10.a, LLM10.c, and claim .b of ASVS, OWASP Top 10 and CWE Top 25 | All but ASI03.c, ASI03.e, ASI06.b, ASI10.d, LLM02.b, LLM02.c, LLM07.a, LLM10.c and the three checklist .b claims |
+| 1 | ASI01.b, ASI06.c, ASI08.c, ASI09.c, LLM01.b, LLM03.c, LLM06.b, LLM07.b, OSPS.a, and claim .a of ASVS, OWASP Top 10 and CWE Top 25 | All |
+
+**Below minimum today: 22 claims.** What lifts each group:
+
+| Claims | Lifted by |
+|---|---|
+| ASI01.a, ASI02.d, ASI04.b, ASI05.a, LLM01.a, LLM02.a, LLM03.b, LLM04.b, LLM10.b, OSPS.b | A recorded pass for the hook cases. Some are open until the argument and path fixes land |
+| ASI06.b, LLM02.b | The secret-scan fix and its recorded cases |
+| ASI03.c, ASI10.d | Tamper detection, which makes them `scripted` |
+| ASI03.e | The approval fix |
+| LLM02.c | A secret scan of the staged change in `run.mjs commit` |
+| LLM07.a, LLM10.c, checklist .b claims | A deterministic test that names the review receipt |
+| ASI05.b | The sandbox test (S1), and nothing else |
+
+**What this means for 1.0.** One claim, ASI05.b, can reach its minimum only if the sandbox test succeeds. If the sandbox cannot separate a role from the run script, 1.0 stays blocked by the owner's rule. No exit is written into the rule now; the owner decides after S1 reports.
+
+## 8. Owner's answers (2026-12-08)
+
+1. **Minimums move to the claim,** set from the event's severity and not from current results, with the reasoning in `docs/decisions.md`. "No 1.0 while any claim is below its minimum" stays.
+2. **Every claim counts toward its row's label.** Injection is in scope, so a role that defeats the checks is in scope. No claim is marked "out of scope". The threat-model section lists such events as in scope and not controlled without a sandbox.
+3. **`GOVERNANCE.md` shows the per-claim labels under each row,** not only the row label.
+4. **S1 moves to straight after the G1 downgrades,** because it is the only thing that can raise a label to `enforced` for an event the hook does not recognise.
+
+**Open for S1's own ADR.** The pack cannot turn the sandbox on; the developer does. A label that holds only with the sandbox on is a conditional statement, and the three labels have no conditional form. S1 must settle how such a claim is printed before any label is raised on it.
 
 **Justification.** The row label becomes a statement a reader can check: the weakest thing the row covers, with the evidence under it.
 
-**Trade-offs.** `GOVERNANCE.md` grows from 24 rows to about 55 claims. Most rows of a team pack will read `instruction-only`; the claims under them carry the information the label used to. The catalog needs authoring and review for each claim, and existing specs must be resolved again.
+**Trade-offs.** `GOVERNANCE.md` grows from 24 rows to about 55 claims, each with a severity that needs review. Most rows of a team pack will read `instruction-only`; the claims under them carry the information the label used to. The catalog needs authoring and review for each claim, and existing specs must be resolved again.
 
 **Security impact.** No control changes. What the pack says about its controls gets weaker and more exact. Text describing how a control is defeated stays general here; specifics of open findings are not recorded in this repository before their fix is released.
 
