@@ -38,6 +38,10 @@ const GIT_SETS = /(^|[\s;&|(])git(\s+(-C\s+\S+|--?[A-Za-z][\w-]*(=\S+)?))*\s+con
 const CLAUDE_FILE = /(^|[\s/=>:])CLAUDE(\.local)?\.md(\s|$)/i;
 const READS_ONLY = /^(cat|head|tail|grep|egrep|fgrep|rg|wc|ls|stat|file|diff|cmp|less|more|git (log|show|diff|status|blame))(\s|$)/;
 const CLAUDE_DIR = /(^|\/)\.claude(\/|$)/;
+// During a run the main session's shell is a short list (D67): reading, and the git commands the stages name. The run script is checked apart.
+const MAIN_SHELL = /^(cat|head|tail|grep|egrep|fgrep|rg|wc|ls|stat|file|diff|cmp|pwd|cd|which|command -v|node (--version|-v)|git (status|diff|log|show|blame|rev-parse|ls-files|add|commit|worktree list|config (--get|--list|-l)|branch --show-current|branch -m \S+|switch -c \S+|checkout -b \S+))(\s|$)/;
+const REDIRECT = /(^|[^0-9&])>(?!&)|[0-9]>(?!&[0-9]|\s*\/dev\/null)|<\(|\btee\b/;
+const MAIN_EDIT = 'During a run the main session changes no file with a file tool, except `plan.md` and `decisions.md` in the run folder. A change to a project file goes to the role that owns it.';
 const COMMITS = /(^|[\s;&|(])git(\s+(-[Cc]\s+\S+|--?[A-Za-z][\w-]*(=\S+)?))*\s+(commit|merge|cherry-pick|revert|am)(\s|$)/;
 
 /** Decides one call. Pure: no file access. `run` is the active run id or null. `state` is the run's record and the current branch, read by the caller when the pack limits commits. Returns { decision, reason, categories, caller } or null to pass. */
@@ -94,6 +98,8 @@ export function decide(policy, input, projectDir, run, real = (p) => p, state = 
   } else if (EDIT_TOOLS.has(tool)) {
     cats.add('local-write');
     const r = rel(args.file_path ?? args.notebook_path ?? '');
+    // The main session changes no file during a run (D67). Its own notes in the run folder are the exception, checked below.
+    if (caller === 'orchestrator' && run && !r.startsWith(runBase)) return deny(MAIN_EDIT);
     if (!r || r.startsWith('..')) {
       cats.add('delete-outside-scope');
       if (r && (claudeDir(args.file_path ?? args.notebook_path, false) || any(policy.protectedPaths, r))) cats.add('privilege-change');
@@ -114,6 +120,7 @@ export function decide(policy, input, projectDir, run, real = (p) => p, state = 
       }
       if (policy.handoffs && /\/(inbox|handoffs)\//.test(inside)) return deny('A stage\'s handoff is written by its role into the inbox and copied by the run script, never by the orchestrator. If it is missing or wrong, begin the stage again.');
       if (/\/(approvals|receipts|log|snapshots)\/|\/run\.json$|\/ACTIVE$/.test(inside)) return deny('Approvals, receipts, snapshots and the log are written only by the pack\'s scripts.');
+      if (run && !(new RegExp(`^/${run}/(plan|decisions)\\.md$`).test(inside) || (!policy.handoffs && new RegExp(`^/${run}/handoffs/[A-Za-z0-9-]+\\.json$`).test(inside)))) return deny(MAIN_EDIT);
     } else if (who.writePaths && !who.writePaths.some((g) => globToRegExp(g).test(r))) {
       return deny(`${r} is outside this role's write paths (${who.writePaths.join(', ') || 'none: the role is read-only'}).`);
     }
@@ -139,6 +146,14 @@ export function decide(policy, input, projectDir, run, real = (p) => p, state = 
       if (!state.branch) return deny('No commit: the current branch could not be read.');
       if (policy.commit.protectedBranches.includes(state.branch)) return deny(`No commit on "${state.branch}". Work on a branch made for the task.`);
       if (policy.commit.branchPattern && !new RegExp(policy.commit.branchPattern).test(state.branch)) return deny(`No commit on "${state.branch}": a task branch here is named ${policy.commit.branchHint || policy.commit.branchPattern}. Rename it with \`git branch -m <name>\` and commit again.`);
+    }
+    if (caller === 'orchestrator' && run && !touchesRun) {
+      if (c.opaque) return deny('During a run the main session runs only plain commands: this one hides what it runs.');
+      for (const seg of segments(shown)) {
+        if (REDIRECT.test(seg.replace(/"[^"]*"|'[^']*'/g, ''))) return deny('During a run the main session does not write through the shell: no redirect into a file.');
+        const n = normalise(seg).text;
+        if (!MAIN_SHELL.test(n) || /\s--output(=|\s|$)/.test(n)) return deny(`During a run the main session runs only the run script, the git commands its stages name, and commands that read. Not allowed: ${n.split(/\s+/).slice(0, 2).join(' ')}.`);
+      }
     }
     if (c.opaque) return finish('gated', 'The command hides what it runs (inline code, a nested shell, or an option that starts another program).');
   } else if (Object.hasOwn(policy.tools, tool)) {
