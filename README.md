@@ -98,6 +98,8 @@ Things to know before you rely on a pack:
 |---|---|
 | `plugins/agent-factory/skills/agent-factory/` | The factory: `SKILL.md`, scripts, templates, catalog, schema, examples |
 | `tests/factory/` | Unit tests. Run `node --test tests/factory/*.test.mjs` |
+| `tests/regression/` | The generated team pack's real hook and run script, run as processes against a sample project. `npm test` runs both sets. A case marked `todo` is a known defect that is not fixed yet |
+| `packs/<name>/` | The versioned source of a pack this repository publishes: its spec, the hand-written files laid over the generated pack, and the script that lays them. The generated pack is not kept here |
 | `docs/factory/`, `docs/adr/`, `docs/decisions.md` | Design, build reports and decisions |
 | `CLAUDE.md` | Instructions for the AI engineer that maintains this repository |
 
