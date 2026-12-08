@@ -549,32 +549,37 @@ test('cli: package refuses a repository list it cannot read and a target with fo
   assert.ok(!fs.existsSync(path.join(repo, '.claude-plugin/marketplace.json')));
 });
 
-// T-hook, role-written handoffs (D56): one file, one role, only while its stage runs; never the orchestrator.
-test('T-hook: a role may write the handoff of its own running stage, and nothing else in the run folder', () => {
+// T-hook, inbox handoffs: one inbox file, one role, only while its stage runs; never the orchestrator, and never handoffs/ itself.
+test('T-hook: a role may write the inbox file of its own running stage, and nothing else in the run folder', () => {
   const own = { ...policy, handoffs: { draft: { role: 'writer', writes: 'draft' }, review: { role: 'reviewer', writes: 'review' } } };
   const base = '.agent-factory/runs/doc-pair/r1/';
   const edit = (agent, file, state, tool = 'Write', run = 'r1') => decide(own, { tool_name: tool, agent_type: agent, tool_input: { file_path: path.join(P, file) } }, P, run, (x) => x, state);
   const running = { stages: { draft: { status: 'running' } } };
-  assert.deepEqual(edit('doc-pair:writer', `${base}handoffs/draft.json`, running), { decision: 'pass', reason: '', categories: ['handoff'], caller: 'writer' });
-  // The read-only reviewer may write its handoff too, and only that.
-  assert.equal(edit('doc-pair:reviewer', `${base}handoffs/review.json`, { stages: { review: { status: 'running' } } }).decision, 'pass');
+  assert.deepEqual(edit('doc-pair:writer', `${base}inbox/draft.json`, running), { decision: 'pass', reason: '', categories: ['handoff'], caller: 'writer' });
+  // The read-only reviewer may write its inbox file too, and only that.
+  assert.equal(edit('doc-pair:reviewer', `${base}inbox/review.json`, { stages: { review: { status: 'running' } } }).decision, 'pass');
   assert.equal(edit('doc-pair:reviewer', 'docs/usage.md', { stages: { review: { status: 'running' } } }).decision, 'deny');
   for (const [agent, file, state, tool, run] of [
-    ['doc-pair:writer', `${base}handoffs/draft.json`, { stages: { draft: { status: 'done' } } }],
-    ['doc-pair:writer', `${base}handoffs/draft.json`, { stages: {} }],
-    ['doc-pair:writer', `${base}handoffs/review.json`, { stages: { draft: { status: 'running' }, review: { status: 'running' } } }],
-    ['doc-pair:reviewer', `${base}handoffs/draft.json`, running],
-    ['doc-pair:writer', '.agent-factory/runs/doc-pair/r0/handoffs/draft.json', running],
-    ['doc-pair:writer', `${base}handoffs/sub/draft.json`, running],
-    ['doc-pair:writer', `${base}handoffs/other.json`, running],
+    ['doc-pair:writer', `${base}inbox/draft.json`, { stages: { draft: { status: 'done' } } }],
+    ['doc-pair:writer', `${base}inbox/draft.json`, { stages: {} }],
+    ['doc-pair:writer', `${base}inbox/review.json`, { stages: { draft: { status: 'running' }, review: { status: 'running' } } }],
+    ['doc-pair:reviewer', `${base}inbox/draft.json`, running],
+    ['doc-pair:writer', '.agent-factory/runs/doc-pair/r0/inbox/draft.json', running],
+    ['doc-pair:writer', `${base}inbox/sub/draft.json`, running],
+    ['doc-pair:writer', `${base}inbox/other.json`, running],
+    ['doc-pair:writer', `${base}handoffs/draft.json`, running],
     ['doc-pair:writer', `${base}run.json`, running],
     ['doc-pair:writer', `${base}approvals/go.json`, running],
-    ['doc-pair:writer', `${base}handoffs/draft.json`, running, 'Edit'],
+    ['doc-pair:writer', `${base}inbox/draft.json`, running, 'Edit'],
   ]) assert.equal(edit(agent, file, state, tool, run).decision, 'deny', `${agent} ${file} ${tool || ''}`);
-  // The orchestrator no longer writes a handoff, and still writes its own notes.
-  assert.match(edit(undefined, `${base}handoffs/draft.json`, running).reason, /written by its role, never by the orchestrator/);
-  assert.match(edit(undefined, `${base}handoffs/new.json`, running).reason, /never by the orchestrator/);
+  // The orchestrator writes neither the inbox file nor the handoff, and still writes its own notes.
+  assert.equal(edit(undefined, `${base}inbox/draft.json`, running).decision, 'deny');
+  assert.match(edit(undefined, `${base}handoffs/draft.json`, running).reason, /written only by the active role or the pack scripts/);
+  assert.equal(edit(undefined, `${base}handoffs/new.json`, running).decision, 'deny');
   assert.notEqual(edit(undefined, `${base}plan.md`, running).decision, 'deny');
+});
+test('T-hook: a pack without roleHandoffs keeps the earlier rule: the role writes nothing in the run folder and the orchestrator saves the handoff', () => {
+  const base = '.agent-factory/runs/doc-pair/r1/';
   // A pack without the option keeps the earlier rule.
   assert.match(decide(policy, { tool_name: 'Write', agent_type: 'doc-pair:writer', tool_input: { file_path: path.join(P, `${base}handoffs/draft.json`) } }, P, 'r1').reason, /A role does not write in the run folder/);
   assert.notEqual(decide(policy, { tool_name: 'Write', tool_input: { file_path: path.join(P, `${base}handoffs/draft.json`) } }, P, 'r1').decision, 'deny');

@@ -519,15 +519,20 @@ test('handoffs: with roleHandoffs the role is told to write its file and to repl
   assert.equal(cfg.roleHandoffs, true); assert.equal(cfg.replyLimit, 2000);
   const reviewer = out['agents/reviewer.md'];
   assert.match(reviewer, /^tools: .*\bWrite\b/m);
-  assert.match(reviewer, /Write it with the Write tool to the handoff path the orchestrator gave you/);
-  assert.match(reviewer, /at most 2000 characters[\s\S]*Never drop a finding to fit: the reply gives the count, the handoff file holds all of them\./);
+  // Inbox design: the role writes to the stage's inbox file; the run script checks it and copies it into handoffs/.
+  assert.match(reviewer, /Write it with the Write tool to the stage-scoped inbox path printed by the runner/);
+  assert.match(reviewer, /That is the only run-folder write you may make/);
+  assert.match(reviewer, /at most 2000 characters/);
   const skill = out['skills/doc-pair/SKILL.md'];
-  assert.match(skill, /The role writes that file itself; never write or change it/);
+  assert.match(skill, /stage inbox path printed after `Writes:`[\s\S]*you never retype or save its contents/);
   assert.doesNotMatch(skill, /Save it unchanged as/);
   // Without the option nothing changes for a pack.
-  assert.doesNotMatch(files['agents/reviewer.md'], /handoff path the orchestrator gave you/);
+  assert.doesNotMatch(files['agents/reviewer.md'], /inbox path/);
   assert.equal(policy.handoffs, undefined);
-  assert.ok(rules(validateSpec(ownHandoffs((x) => { x.roles.find((r) => r.id === 'writer').instances = 2; }).s, catalog)).includes('V16'));
+});
+// Owner decision (2026-12-08): a role never drops a finding to fit the reply limit.
+test('handoffs: with a reply limit the role is told never to drop a finding to fit', () => {
+  assert.match(ownHandoffs().out['agents/reviewer.md'], /Never drop a finding to fit: the reply gives the count, the \S+ file holds all of them\./);
 });
 test('T-run: with roleHandoffs, beginning a stage again removes the earlier handoff, so the role must write it again', () => {
   const { out } = ownHandoffs();
@@ -535,12 +540,18 @@ test('T-run: with roleHandoffs, beginning a stage again removes the earlier hand
   const run = (...a) => spawnSync(process.execPath, [path.join(pack, 'skills/doc-pair/scripts/run.mjs'), ...a], { cwd: proj, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: proj } });
   const dir = () => path.join(proj, '.agent-factory/runs/doc-pair', fs.readFileSync(path.join(proj, '.agent-factory/runs/doc-pair/ACTIVE'), 'utf8').trim());
   assert.equal(run('start').status, 0);
-  assert.match(run('begin', 'draft').stdout, /Writes: \S+handoffs\/draft\.json \(the role writes this file itself/);
+  assert.match(run('begin', 'draft').stdout, /Writes: \S+inbox\/draft\.json \(stage-scoped inbox files\)/);
+  // A file put straight into handoffs/ does not count: the run script takes the handoff only from the inbox.
   fs.writeFileSync(path.join(dir(), 'handoffs/draft.json'), JSON.stringify(DRAFT));
+  assert.match(run('end', 'draft').stderr, /inbox\/draft\.json was not written/);
+  assert.equal(run('begin', 'draft').status, 0);
+  fs.writeFileSync(path.join(dir(), 'inbox/draft.json'), JSON.stringify(DRAFT));
   assert.equal(run('end', 'draft').status, 0);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir(), 'handoffs/draft.json'), 'utf8')), DRAFT);
   assert.equal(run('begin', 'draft').status, 0);
   assert.ok(!fs.existsSync(path.join(dir(), 'handoffs/draft.json')));
-  assert.match(run('end', 'draft').stderr, /handoff file handoffs\/draft\.json was not written/);
+  assert.ok(!fs.existsSync(path.join(dir(), 'inbox/draft.json')));
+  assert.match(run('end', 'draft').stderr, /inbox\/draft\.json was not written/);
 });
 
 test('T-usage: the orchestrator is counted from the reply that loaded the pack, and a long reply is reported', () => {
