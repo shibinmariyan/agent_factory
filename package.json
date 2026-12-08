@@ -5,6 +5,8 @@
   "engines": { "node": ">=22" },
   "scripts": {
     "test": "node --test tests/factory/*.test.mjs tests/regression/*.test.mjs",
-    "test:regression": "node --test tests/regression/*.test.mjs"
+    "test:regression": "node --test tests/regression/*.test.mjs",
+    "results": "node tests/results.mjs write",
+    "results:check": "node tests/results.mjs check"
   }
 }

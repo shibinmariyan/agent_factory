@@ -45,7 +45,7 @@ Status as of 2026-12-07 (checked while preparing this workspace; re-verify in Ph
 | OWASP ASVS (current version) | https://owasp.org/www-project-application-security-verification-standard/ | Packs that write or review code |
 | OWASP Top 10 (web, current edition) | https://owasp.org/www-project-top-ten/ | Packs that write or review code |
 | CWE Top 25 (current year) | https://cwe.mitre.org/top25/ | Packs that write or review code |
-| OpenSSF OSPS Baseline, Level 1 (selected in Phase 1; SLSA v1.2 not used) | https://openssf.org | Packs that add dependencies or build artefacts |
+| OpenSSF OSPS Baseline, Level 1 (selected in Phase 1; SLSA v1.2 not used) | https://baseline.openssf.org/versions/2026-08-28 | Packs that add dependencies or build artefacts |
 | Privacy and anti-spam law (e.g. GDPR, India DPDP Act 2023, CAN-SPAM) | Official government sources | Only when the user names their jurisdiction |
 
 ### E. Governance frameworks (structure GOVERNANCE.md; never claimed)

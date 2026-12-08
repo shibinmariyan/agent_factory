@@ -160,6 +160,18 @@ function roleRules(spec, catalog, err) {
   }
 }
 
+/** V22: every source in the catalog is one https URL with no spaces, so that a document never prints a note where a link belongs. */
+export function catalogProblems(catalog) {
+  const out = [];
+  const one = (where, url) => { if (typeof url !== 'string' || !/^https:\/\/[^\s/]+\.[^\s]+$/.test(url)) out.push(`${where}: the source must be one https URL with no spaces, and it is "${url}"`); };
+  for (const std of catalog.standards) {
+    if ('url' in std) one(`standard ${std.id}`, std.url);
+    for (const c of std.controls) if ('url' in c) one(`control ${c.id}`, c.url);
+  }
+  for (const c of catalog.citedOnly || []) one(`cited source "${c.name}"`, c.url);
+  return out;
+}
+
 export function validateSpec(spec, catalog) {
   const out = [];
   const err = (rule, message) => out.push({ rule, level: 'error', message });
@@ -169,6 +181,7 @@ export function validateSpec(spec, catalog) {
   for (const e of schemaErrors) err('V01', `${e.path || '(root)'}: ${e.message}`);
   if (schemaErrors.length) return out; // later rules assume a well-formed spec
 
+  for (const p of catalogProblems(catalog)) err('V22', `catalog: ${p}`);
   const { resolved, conflicts } = resolve(spec, catalog);
   const shape = spec.shape.type;
 
