@@ -301,6 +301,28 @@ function lastReply(stage, began) {
 }
 
 /** One line of run state, so the orchestrator need not ask for it or remember it. */
+// Whether this process is inside the host's sandbox. With the sandbox on, the host refuses a shell write to `.git/hooks/`.
+// The error code is kept as found, not assumed. The pair tells a sandbox from a read-only disk: the canary must be refused
+// and a write in the run folder accepted. Anything else, and anything the check cannot tell, counts as "unsandboxed".
+function sandboxCheck() {
+  const hooks = path.join(project, '.git', 'hooks'), canary = path.join(hooks, 'agent-factory-canary.txt');
+  let isDir = false;
+  try { isDir = fs.statSync(hooks).isDirectory(); } catch { /* told below */ }
+  if (!isDir) return { state: 'unsandboxed', why: 'there is no .git/hooks folder here (a git worktree, or no repository), so the check cannot tell' };
+  if (fs.existsSync(canary)) return { state: 'unsandboxed', why: 'a file named .git/hooks/agent-factory-canary.txt already exists, so the check cannot tell' };
+  const tryWrite = (f) => {
+    try { fs.writeFileSync(f, 'canary\n', { flag: 'wx' }); } catch (e) { return e.code || 'error'; }
+    try { fs.rmSync(f); } catch { return 'written, and it could not be removed'; }
+    return 'written';
+  };
+  const first = tryWrite(canary), pair = tryWrite(path.join(runsDir, `.canary-${process.pid}`));
+  if (first.startsWith('written')) return { state: 'unsandboxed', canary: first, pair, why: 'a write to .git/hooks/ succeeded' };
+  if (pair !== 'written') return { state: 'unsandboxed', canary: first, pair, why: `a write in the run folder was refused too (${pair}): a read-only disk, not a sandbox` };
+  return { state: 'sandboxed', canary: first, pair, why: `a write to .git/hooks/ was refused (${first}) and a write in the run folder was accepted` };
+}
+// A run counts as sandboxed only when every stage began inside the sandbox. `start` may be typed in a terminal, outside it, so its check is kept apart.
+const sandboxOf = (state) => { const s = state.sandbox || {}; return !s.begins ? 'not checked at a stage yet' : (s.unsandboxedAt || []).length ? `unsandboxed (at ${s.unsandboxedAt.join(', ')})` : 'sandboxed at every stage so far'; };
+
 function stateLine(run) {
   const by = (f) => cfg.stages.filter(f).map((s) => s.id).join(', ') || 'none';
   const gates = Object.keys(cfg.gates).map((g) => `${g} ${gateProblems(run, g).length ? 'not approved' : 'approved'}`).join(', ');
@@ -355,12 +377,17 @@ function beginStage(stageId) {
   }
   writeJson(path.join(run.dir, 'snapshots', `${stage.id}.json`), now);
   st.status = 'running';
+  const sandbox = sandboxCheck(), sb = run.state.sandbox || (run.state.sandbox = { begins: 0, unsandboxedAt: [] });
+  sb.begins++;
+  if (sandbox.state !== 'sandboxed') sb.unsandboxedAt = [...new Set([...(sb.unsandboxedAt || []), stage.id])];
+  st.sandbox = sandbox;
   st.ranWith = running.map((s) => s.id);
   for (const s of running) run.state.stages[s.id].ranWith = [...new Set([...(run.state.stages[s.id].ranWith || []), stage.id])];
   run.state.stages[stage.id] = st;
   save(run);
   const base = path.relative(project, run.dir).split(path.sep).join('/');
   console.log(`Stage ${stage.id} started for role ${stage.role}.`);
+  if (sandbox.state !== 'sandboxed') console.log(`Sandbox: not found (${sandbox.why}). The pack's limits on this stage are the hook's and the run script's only.`);
   if (stale.length) console.log(`Out of date now, to be run again in order: ${stale.join(', ')}`);
   for (const r of stage.reads || []) console.log(fs.existsSync(path.join(run.dir, 'handoffs', `${r}.json`)) ? `Reads:  ${base}/handoffs/${r}.json` : `No handoff ${r}: the stage that writes it was left out of this run. Tell the role so.`);
   if (stage.writes) console.log(cfg.roleHandoffs && !run.state.solo ? `Writes: ${base}/inbox/${stage.id}.json (the role writes this stage inbox file; \`end\` checks it and copies it to handoffs/${stage.writes}.json)` : `Writes: ${base}/handoffs/${stage.writes}.json`);
@@ -430,8 +457,10 @@ const commands = {
     const id = `${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}-${crypto.randomBytes(3).toString('hex')}`;
     const dir = path.join(runsDir, id);
     for (const d of ['handoffs', ...(cfg.roleHandoffs ? ['inbox'] : []), 'approvals', 'receipts', 'flags', 'snapshots', 'log']) fs.mkdirSync(path.join(dir, d), { recursive: true });
-    writeJson(path.join(dir, 'run.json'), { id, pack: cfg.pack, status: 'active', solo: mode === '--solo', started: new Date().toISOString(), stages: {} });
+    const sandbox = sandboxCheck();
+    writeJson(path.join(dir, 'run.json'), { id, pack: cfg.pack, status: 'active', solo: mode === '--solo', started: new Date().toISOString(), stages: {}, sandbox: { start: sandbox, begins: 0, unsandboxedAt: [] } });
     fs.writeFileSync(activeFile, `${id}\n`);
+    console.log(`Sandbox at start: ${sandbox.state} (${sandbox.why}).`);
     console.log(`Run ${id} started.\nRun folder: ${path.relative(project, dir).split(path.sep).join('/')}\nStages: ${cfg.stages.map((s) => s.id).join(' -> ')}`);
     if (tier) commands.models(tier);
   },
@@ -633,6 +662,7 @@ const commands = {
   status() {
     const run = current();
     console.log(`Run ${run.id}: ${run.state.status}`);
+    console.log(`  sandbox: ${sandboxOf(run.state)}`);
     for (const s of cfg.stages) {
       const st = run.state.stages[s.id];
       console.log(`  ${s.id} (${s.role}): ${leftOut(run, s) ? `left out (${skipOf(run, s.id).why})` : requiredAgain(run, s).length ? 'left out, but required now by changed files' : st?.status || 'not started'}${st?.verdict ? `, verdict ${st.verdict}` : ''}${st?.ranWith?.length ? `, at the same time as ${st.ranWith.join(', ')}` : ''}`);

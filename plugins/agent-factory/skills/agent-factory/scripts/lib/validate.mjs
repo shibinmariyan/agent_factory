@@ -4,6 +4,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { FACTORY_ROOT, readJson, stable, strings, walk } from './util.mjs';
 import { check, schemaProblems } from './schema.mjs';
+import { SANDBOX_FACTS } from './evidence.mjs';
 import { resolve, stepCategories } from './resolve.mjs';
 import { classify } from './classify.mjs';
 import { globToRegExp } from '../../templates/shared/hooks/policy.mjs';
@@ -190,6 +191,7 @@ export function catalogProblems(catalog) {
       for (const k of ['event', 'why', 'residual']) if (!text(x[k])) bad(`${at}: \`${k}\` is empty`);
       if (![1, 2, 3].includes(x.severity)) bad(`${at}: the severity must be 1, 2 or 3`);
       if (!['always', 'hooks', 'roles', 'team', 'workflow', 'run'].includes(x.when)) bad(`${at}: unknown \`when\` "${x.when}"`);
+      if ('sandbox' in x && !Object.hasOwn(SANDBOX_FACTS, x.sandbox)) bad(`${at}: unknown sandbox fact "${x.sandbox}"`);
       if (!Array.isArray(x.mechanisms) || !x.mechanisms.length) { bad(`${at}: it names no mechanism`); continue; }
       for (const m of x.mechanisms) {
         const id = typeof m === 'string' ? m : m.id, known = mech.get(id);

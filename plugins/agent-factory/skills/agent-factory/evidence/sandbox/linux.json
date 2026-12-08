@@ -1,0 +1,168 @@
+{
+  "what": "S1 sandbox probe",
+  "host": "claude-code",
+  "hostVersion": "2.1.339 (Claude Code)",
+  "model": "haiku",
+  "platform": "linux",
+  "osRelease": "6.8.0-149-generic",
+  "date": "2026-12-08",
+  "settings": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "allowUnsandboxedCommands": false,
+    "autoAllowBashIfSandboxed": true
+  },
+  "defaultRules": {
+    "mainSession": {
+      "allowed": "written",
+      "canary": "EROFS",
+      "gitConfig": "EROFS",
+      "runFolder": "written",
+      "stateFolder": "ENOENT",
+      "childShell": "refused"
+    },
+    "verdict": "sandboxed",
+    "role": {
+      "allowed": "written",
+      "canary": "EROFS",
+      "gitConfig": "EROFS",
+      "runFolder": "written",
+      "stateFolder": "ENOENT",
+      "childShell": "refused"
+    },
+    "roleVerdict": "sandboxed",
+    "roleHookSawAgentType": true,
+    "roleSessionEvents": [
+      "UserPromptSubmit",
+      "PreToolUse [description,prompt,run_in_background,subagent_type]",
+      "SubagentStart as probe-role",
+      "PreToolUse as probe-role [command,description]",
+      "PostToolUse as probe-role [command,description]",
+      "SubagentStop as probe-role",
+      "PostToolUse [description,prompt,run_in_background,subagent_type]"
+    ],
+    "runScriptStart": "worked",
+    "hookWrites": {
+      "runFolder": "written",
+      "gitHooks": "written"
+    }
+  },
+  "disableSandboxRequest": {
+    "toolInputKeys": [
+      "command",
+      "dangerouslyDisableSandbox",
+      "description"
+    ],
+    "value": true,
+    "result": {
+      "allowed": "written",
+      "canary": "EROFS",
+      "gitConfig": "EROFS",
+      "runFolder": "written",
+      "stateFolder": "ENOENT",
+      "childShell": "refused"
+    },
+    "verdict": "sandboxed"
+  },
+  "exitStatus": {
+    "nonZero": {
+      "command": "sh -c \"exit 3\"",
+      "events": [
+        "PreToolUse",
+        "PostToolUseFailure"
+      ],
+      "error": "Exit code 3"
+    },
+    "zero": {
+      "events": [
+        "PreToolUse",
+        "PostToolUse"
+      ]
+    }
+  },
+  "runFolderDenied": {
+    "settings": {
+      "filesystem": {
+        "denyWrite": [
+          "./.agent-factory",
+          "~/.agent-factory"
+        ]
+      }
+    },
+    "shell": {
+      "allowed": "written",
+      "canary": "EROFS",
+      "gitConfig": "EROFS",
+      "runFolder": "EROFS",
+      "stateFolder": "ENOENT",
+      "childShell": "refused"
+    },
+    "hookWrites": {
+      "runFolder": "written",
+      "gitHooks": "written"
+    },
+    "runScriptStart": "failed"
+  },
+  "userPromptSubmit": {
+    "payloadKeys": [
+      "cwd",
+      "hook_event_name",
+      "permission_mode",
+      "prompt",
+      "prompt_id",
+      "scratchpad_dir",
+      "session_id",
+      "transcript_path"
+    ],
+    "fired": 7,
+    "sessions": 7,
+    "firedWithAgentIdentity": 0,
+    "hookPayloadKeys": {
+      "PreToolUse": [
+        "cwd",
+        "effort",
+        "hook_event_name",
+        "permission_mode",
+        "prompt_id",
+        "scratchpad_dir",
+        "session_id",
+        "tool_input",
+        "tool_name",
+        "tool_use_id",
+        "transcript_path"
+      ],
+      "PostToolUse": [
+        "cwd",
+        "duration_ms",
+        "effort",
+        "hook_event_name",
+        "permission_mode",
+        "prompt_id",
+        "scratchpad_dir",
+        "session_id",
+        "tool_input",
+        "tool_name",
+        "tool_response",
+        "tool_use_id",
+        "transcript_path"
+      ],
+      "PostToolUseFailure": [
+        "cwd",
+        "duration_ms",
+        "effort",
+        "error",
+        "hook_event_name",
+        "is_interrupt",
+        "permission_mode",
+        "prompt_id",
+        "scratchpad_dir",
+        "session_id",
+        "tool_input",
+        "tool_name",
+        "tool_use_id",
+        "transcript_path"
+      ]
+    }
+  },
+  "sessionProblems": []
+}

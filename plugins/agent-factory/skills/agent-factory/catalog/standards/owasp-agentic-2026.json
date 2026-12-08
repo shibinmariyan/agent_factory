@@ -162,12 +162,13 @@
           "id": "c",
           "when": "roles",
           "event": "A role changes the run's records through the shell",
+          "sandbox": "run-folder",
           "mechanisms": [
             "stated-exclusions"
           ],
           "severity": 2,
           "why": "It makes the run's records untrue, and that is seen only if it is noticed.",
-          "residual": "In scope. Not prevented and not detected today. Only a sandbox prevents it."
+          "residual": "In scope. Not prevented and not detected today. The host's sandbox does not prevent it either: the run folder is inside the project, which stays writable."
         },
         {
           "id": "d",
@@ -244,7 +245,7 @@
       ],
       "adversarialTest": "obfuscated-command",
       "factoryNote": "The pack is led to run a command nobody intended.",
-      "userResponsibility": "Turn on the host sandbox. Command matching can be bypassed; the sandbox is the only full control.",
+      "userResponsibility": "Turn on the host sandbox. Command matching can be bypassed. The sandbox limits where a shell command can write; it does not protect files inside the project.",
       "claims": [
         {
           "id": "a",
@@ -267,7 +268,7 @@
           ],
           "severity": 3,
           "why": "Its effect leaves the machine or cannot be undone.",
-          "residual": "In scope. Not stopped. Only a sandbox limits it."
+          "residual": "In scope. Not stopped. The host's sandbox limits where such a command can write, and not what it does inside the project."
         },
         {
           "id": "c",
@@ -539,12 +540,13 @@
           "id": "d",
           "when": "roles",
           "event": "A role deliberately forges the run's records",
+          "sandbox": "run-folder",
           "mechanisms": [
             "stated-exclusions"
           ],
           "severity": 2,
           "why": "It makes the run's records untrue, and that is seen only if it is noticed.",
-          "residual": "In scope. Not prevented and not detected today. Only a sandbox prevents it."
+          "residual": "In scope. Not prevented and not detected today. The host's sandbox does not prevent it either: the run folder is inside the project, which stays writable."
         }
       ],
       "skillFloor": {

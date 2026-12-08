@@ -126,6 +126,10 @@ export function decide(policy, input, projectDir, run, real = (p) => p, state = 
     }
     if (any(policy.secretPaths, ` ${r}`)) cats.add('secret-access');
   } else if (tool === 'Bash') {
+    // A shell call may ask the host to run it outside the sandbox. The host ignores that only when the user's settings say so, so the pack refuses it too.
+    if (args.dangerouslyDisableSandbox && (run || caller !== 'orchestrator')) return deny('No shell command of this pack runs outside the sandbox. Run the command again without `dangerouslyDisableSandbox`; if it then fails, stop and tell the user what failed.');
+    // The sandbox settings are the user's, and they are read only by the user, in a terminal.
+    if (run && /verify\.mjs[^;|&]*--sandbox/.test(String(args.command ?? ''))) return deny('`verify.mjs --sandbox` reads the user\'s Claude settings. Only the user runs it, in a terminal.');
     // The pack's own folder may sit under `.claude` when installed. Its path is not a reach into the user's Claude files.
     const shown = packRoots.reduce((text, root) => text.split(root).join('/PACK'), String(args.command ?? ''));
     const c = makeClassifier(policy)(shown);

@@ -48,7 +48,11 @@ Each claim has a minimum, set from what the event costs if it happens and not fr
 
 **Claims below their minimum: {{belowMinimum}} of {{claimCount}}.** {{evidenceLine}}
 
-The "plugin + sandbox" column is filled only from a recorded run with the host's sandbox on. No such run is recorded, so it reads "not tested". The other columns say what holds without the sandbox.
+The "plugin + sandbox" column is filled only from a recorded run with the host's sandbox on, and it changes no other column: the other columns say what holds without the sandbox. The pack cannot turn the sandbox on.
+
+{{#each sandboxLines}}
+- {{.}}
+{{/each}}
 
 | Item | Title | Plugin | Skills-only | Plugin + sandbox | Claims below minimum | Test cases in `pack.spec.json` | Note |
 |---|---|---|---|---|---|---|---|

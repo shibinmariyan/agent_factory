@@ -6,7 +6,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { project, RUN } from './harness.mjs';
+import { spawnSync } from 'node:child_process';
+import { project, RUN, VERIFY } from './harness.mjs';
 import { SECRETS } from './fixtures/secret-samples.mjs';
 
 const todo = { todo: true };
@@ -163,4 +164,66 @@ test('F6 `run.mjs commit` refuses on a protected branch', todo, () => {
   const r = f.run('commit');
   assert.notEqual(r.code, 0);
   assert.match(r.out, /No commit on "main"/);
+});
+
+// ---------- The sandbox (S1) ----------
+// What the host's sandbox itself does is recorded by tests/live/sandbox-probe.mjs, which needs a live session. These are the pack's own parts.
+test('S1 a role may not ask for a shell command to run outside the sandbox', () => {
+  denied(idle.hook('herbie', 'Bash', { command: 'ls backend', dangerouslyDisableSandbox: true }), /outside the sandbox/);
+  denied(p.hook('herbie', 'Bash', { command: 'npm test --prefix backend', dangerouslyDisableSandbox: true }), /outside the sandbox/);
+});
+test('S1 during a run the orchestrator may not ask for it either, and the same command without it passes', () => {
+  denied(p.hook('main', 'Bash', { command: 'git status', dangerouslyDisableSandbox: true }), /outside the sandbox/);
+  passed(p.hook('main', 'Bash', { command: 'git status', dangerouslyDisableSandbox: false }));
+});
+test('S1 nobody reads the sandbox settings through the pack during a run', () => {
+  for (const who of ['main', 'herbie']) denied(p.bash(who, `node ${VERIFY} --sandbox`));
+});
+test('S1 `verify.mjs --sandbox` prints what the settings files say, with the file each came from', () => {
+  const f = project();
+  f.write('.claude/settings.json', JSON.stringify({ sandbox: { enabled: true, allowUnsandboxedCommands: false } }));
+  const r = spawnSync('node', [VERIFY, '--sandbox'], { cwd: f.dir, env: { ...f.env, CLAUDE_CONFIG_DIR: f.file('no-config') }, encoding: 'utf8' });
+  assert.match(r.stdout, /sandbox\.enabled: true in .*\.claude\/settings\.json/);
+  assert.match(r.stdout, /sandbox\.allowUnsandboxedCommands: false in /);
+  assert.match(r.stdout, /sandbox\.excludedCommands: not set in any file/);
+});
+const canaryFile = (f) => f.file('.git/hooks/agent-factory-canary.txt');
+const root = process.getuid?.() === 0;
+test('S1 with no sandbox, the canary write succeeds, the file is removed at once and the run is marked unsandboxed', () => {
+  const f = project();
+  const start = f.must('start', '--models', 'sonnet');
+  assert.match(start.out, /Sandbox at start: unsandboxed \(a write to \.git\/hooks\/ succeeded\)/);
+  f.must('skip', 'onboarding', 'requirements', 'design', 'db-assessment', 'db-design', 'db-alignment', 'frontend', 'infrastructure', 'db-review', '--by', 'Sam', '--why', 'light change');
+  assert.match(f.must('begin', 'test-plan').out, /Sandbox: not found/);
+  assert.equal(fs.existsSync(canaryFile(f)), false);
+  assert.match(f.must('status').out, /sandbox: unsandboxed \(at test-plan\)/);
+});
+test('S1 a refused canary with an accepted write beside the run counts as sandboxed, and the error code is kept as found', { skip: root && 'runs as root, which no file mode refuses' }, () => {
+  const f = project().start();
+  fs.chmodSync(f.file('.git/hooks'), 0o555);
+  try {
+    assert.doesNotMatch(f.must('begin', 'test-plan').out, /Sandbox: not found/);
+    assert.match(f.must('status').out, /sandbox: sandboxed at every stage so far/);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(f.runDir, 'run.json'), 'utf8')).stages['test-plan'].sandbox.canary, 'EACCES');
+  } finally { fs.chmodSync(f.file('.git/hooks'), 0o755); }
+});
+test('S1 one stage begun outside the sandbox marks the whole run unsandboxed', { skip: root && 'runs as root, which no file mode refuses' }, () => {
+  const f = project().start();
+  fs.chmodSync(f.file('.git/hooks'), 0o555);
+  try { f.must('begin', 'test-plan'); } finally { fs.chmodSync(f.file('.git/hooks'), 0o755); }
+  f.write('docs/test/EXP-7.md', '# EXP-7 test plan\n');
+  f.inbox('test-plan');
+  f.must('end', 'test-plan');
+  f.must('approve', 'plan', '--by', 'Sam');
+  f.must('begin', 'backend');
+  assert.match(f.must('status').out, /sandbox: unsandboxed \(at backend\)/);
+});
+test('S1 a canary file that is already there, or no hooks folder, cannot be told and counts as unsandboxed', () => {
+  const f = project();
+  fs.writeFileSync(canaryFile(f), 'mine');
+  assert.match(f.must('start', '--models', 'sonnet').out, /already exists, so the check cannot tell/);
+  assert.equal(fs.readFileSync(canaryFile(f), 'utf8'), 'mine');
+  const g = project();
+  fs.rmSync(g.file('.git/hooks'), { recursive: true });
+  assert.match(g.must('start', '--models', 'sonnet').out, /no \.git\/hooks folder here/);
 });

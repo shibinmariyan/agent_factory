@@ -96,7 +96,7 @@ test('GOVERNANCE.md: every claim is printed under its item with its label, minim
   const g = generate({ ...team(), resolved }, shipped)['GOVERNANCE.md'];
   for (const c of resolved.controls) for (const x of c.claims || []) assert.ok(g.includes(`| ${x.id} | `), x.id);
   assert.match(g, /\*\*Threat model\.\*\*/);
-  assert.match(g, /In scope, and not controlled without a sandbox/);
+  assert.match(g, /In scope, and not controlled: a role that runs a command or code/);
   assert.match(g, /### Tests behind the labels/);
   assert.match(g, /\| Plugin \+ sandbox \|/);
   assert.ok(!/\| (enforced|scripted) \| not tested \|[^\n]*\n/.test(g.split('### Tests behind the labels')[1] || ''), 'the sandbox column carries no label without a recorded run');
@@ -208,4 +208,29 @@ test('live evidence: a record needs every field, a matching name, real hashes, a
   assert.equal(liveProblems(live({ passed: 4 }), 'health-endpoint.json').length, 1);
   assert.ok(liveProblems(live({ model: 5 }), 'health-endpoint.json').length >= 1);
   assert.equal(liveProblems(null, 'x.json').length, 1);
+});
+
+// ---------- The sandbox column (S1) ----------
+const claimOf = (catalog, id) => resolve(big(), catalog).resolved.controls.flatMap((x) => x.claims || []).find((x) => x.id === id);
+test('sandbox column: with no sandbox record every claim reads not-tested', () => {
+  assert.ok(resolve(big(), none).resolved.controls.flatMap((x) => x.claims || []).every((x) => x.sandbox === 'not-tested'));
+});
+test('sandbox column: a claim follows the recorded fact it names, and its label without the sandbox does not move', () => {
+  const failed = withResults({ 'sandbox:run-folder': 'fail' }), held = withResults({ 'sandbox:run-folder': 'pass' });
+  assert.equal(claimOf(failed, 'ASI03.c').sandbox, 'not-prevented');
+  assert.equal(claimOf(held, 'ASI03.c').sandbox, 'enforced');
+  assert.equal(claimOf(held, 'ASI03.c').treatment, claimOf(failed, 'ASI03.c').treatment);
+  assert.equal(claimOf(held, 'ASI03.c').below, claimOf(failed, 'ASI03.c').below);
+  assert.equal(claimOf(held, 'ASI05.a').sandbox, 'not-tested');
+});
+test('sandbox column: GOVERNANCE.md prints it under each item with what the recorded run showed', () => {
+  const spec = big(), files = generate({ ...spec, resolved: resolve(spec, shipped).resolved }, shipped);
+  assert.match(files['GOVERNANCE.md'], /\| ASI03\.c \|[^\n]*\| not prevented \|/);
+  assert.match(files['GOVERNANCE.md'], /Recorded with: [^\n]*Claude Code[^\n]* on linux/);
+  assert.match(files['GOVERNANCE.md'], /A shell command could still write in the run folder/);
+});
+test('V23: a claim naming a sandbox fact that does not exist is refused', () => {
+  const broken = structuredClone({ standards: shipped.standards });
+  broken.standards[0].controls[0].claims[0].sandbox = 'no-such-fact';
+  assert.ok(catalogProblems({ ...shipped, standards: broken.standards }).some((p) => p.rule === 'V23' && /unknown sandbox fact/.test(p.message)));
 });

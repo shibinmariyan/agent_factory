@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const F = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'plugins', 'agent-factory', 'skills', 'agent-factory');
 const lib = (n) => import(path.join(F, 'scripts', 'lib', n));
-const { inputsHash, loadResults, allPassed } = await lib('evidence.mjs');
+const { inputsHash, loadResults, allPassed, loadSandbox } = await lib('evidence.mjs');
 const { loadCatalog } = await lib('catalog.mjs');
 const { catalogProblems } = await lib('validate.mjs');
 
@@ -38,7 +38,7 @@ test('evidence: the results file itself is not an input, so recording results do
   assert.equal(inputsHash(root), before);
 });
 test('evidence: an absent results file is no evidence', () => {
-  assert.deepEqual(loadResults(path.join(tmp, 'none.json')), { inputs: null, results: {} });
+  assert.deepEqual(loadResults(path.join(tmp, 'none.json')), { inputs: null, results: {}, sandbox: [] });
 });
 test('evidence: only a recorded pass counts; absent, failed and todo do not, and no test proves nothing', () => {
   const recorded = { inputs: 'h', results: { a: 'pass', b: 'pass', c: 'todo', d: 'fail' } };
@@ -57,4 +57,32 @@ test('V22: a source that is a note, has a space, or is not https is refused', ()
     copy.standards.find((s) => s.id === 'checklists').controls[0].url = bad;
     assert.equal(catalogProblems(copy).length, 1, bad);
   }
+});
+
+// ---------- Sandbox records (S1) ----------
+const shell = (over = {}) => ({ allowed: 'written', canary: 'EROFS', gitConfig: 'EROFS', runFolder: 'written', stateFolder: 'ENOENT', childShell: 'refused', ...over });
+const sandboxRecord = (over = {}) => ({ hostVersion: '9.9.9 (Claude Code)', platform: 'linux', date: '2026-12-08', settings: {}, defaultRules: { mainSession: shell(), role: shell(), verdict: 'sandboxed', roleVerdict: 'sandboxed', runScriptStart: 'worked', ...over } });
+const sandboxDir = (records) => { const d = fs.mkdtempSync(path.join(tmp, 'sb-')); for (const [n, r] of Object.entries(records)) fs.writeFileSync(path.join(d, `${n}.json`), JSON.stringify(r)); return d; };
+test('sandbox: a record gives one result for each fact, and a writable run folder is a fail', () => {
+  const r = loadSandbox(sandboxDir({ linux: sandboxRecord() }));
+  assert.deepEqual(r.results, { 'sandbox:git-files': 'pass', 'sandbox:run-folder': 'fail', 'sandbox:state-folder': 'pass' });
+  assert.equal(r.records.length, 1);
+});
+test('sandbox: a record of a run that was not sandboxed, for the main session or the role, proves nothing', () => {
+  assert.deepEqual(loadSandbox(sandboxDir({ linux: sandboxRecord({ verdict: 'unsandboxed' }) })).results, {});
+  assert.deepEqual(loadSandbox(sandboxDir({ linux: sandboxRecord({ roleVerdict: 'not observed', role: null }) })).results, {});
+  assert.deepEqual(loadSandbox(sandboxDir({ linux: 'not a record' })).results, {});
+  assert.deepEqual(loadSandbox(path.join(tmp, 'no-such-folder')).results, {});
+});
+test('sandbox: a fact is a pass only when every recorded platform shows it', () => {
+  const weak = sandboxRecord({ role: shell({ gitConfig: 'written' }) });
+  for (const records of [{ darwin: weak, linux: sandboxRecord() }, { darwin: sandboxRecord(), linux: weak }]) {
+    assert.equal(loadSandbox(sandboxDir(records)).results['sandbox:git-files'], 'fail');
+  }
+});
+test('sandbox: the committed record is read, and shows the run folder is not protected', () => {
+  const r = loadResults();
+  assert.ok(r.sandbox.length >= 1);
+  assert.equal(r.results['sandbox:run-folder'], 'fail');
+  assert.equal(r.results['sandbox:git-files'], 'pass');
 });

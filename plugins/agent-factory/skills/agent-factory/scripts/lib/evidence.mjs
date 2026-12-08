@@ -46,11 +46,36 @@ export function loadLive(inputs, dir = LIVE_DIR) {
   return out;
 }
 
+export const SANDBOX_DIR = path.join(FACTORY_ROOT, 'evidence', 'sandbox');
+const refused = (v) => typeof v === 'string' && v !== 'written';
+// What a recorded sandbox run shows, one fact each. A fact is a pass only when the main session and a role both showed it in a run that the canary pairing calls sandboxed.
+export const SANDBOX_FACTS = {
+  'git-files': (r) => [r.defaultRules.mainSession, r.defaultRules.role].every((p) => p && refused(p.canary) && refused(p.gitConfig) && p.childShell === 'refused'),
+  'run-folder': (r) => [r.defaultRules.mainSession, r.defaultRules.role].every((p) => p && refused(p.runFolder)) && r.defaultRules.runScriptStart === 'worked',
+  'state-folder': (r) => [r.defaultRules.mainSession, r.defaultRules.role].every((p) => p && refused(p.stateFolder)),
+};
+
+/** Sandbox records, one file per platform, written by tests/live/sandbox-probe.mjs. Returns { records, results: { "sandbox:<fact>": "pass" | "fail" } }. */
+export function loadSandbox(dir = SANDBOX_DIR) {
+  const records = [], results = {};
+  if (!fs.existsSync(dir)) return { records, results };
+  for (const name of fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort()) {
+    let r = null;
+    try { r = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')); } catch { continue; }
+    const d = r?.defaultRules;
+    if (!d || d.verdict !== 'sandboxed' || d.roleVerdict !== 'sandboxed' || typeof r.hostVersion !== 'string' || typeof r.platform !== 'string') continue;
+    records.push({ platform: r.platform, hostVersion: r.hostVersion, date: r.date, settings: r.settings });
+    // A fact that one platform does not show is not a pass: the weakest platform recorded decides.
+    for (const [fact, test] of Object.entries(SANDBOX_FACTS)) { const id = `sandbox:${fact}`; results[id] = test(r) && results[id] !== 'fail' ? 'pass' : 'fail'; }
+  }
+  return { records, results };
+}
+
 /** The recorded results: { inputs, results: { "<test id>": "pass" | "fail" | "todo" | ... } }. An absent file is no evidence. */
-export function loadResults(file = RESULTS_FILE, liveDir = LIVE_DIR) {
-  if (!fs.existsSync(file)) return { inputs: null, results: {} };
-  const r = readJson(file);
-  return { inputs: r.inputs || null, results: { ...(r.results || {}), ...loadLive(r.inputs || null, liveDir) } };
+export function loadResults(file = RESULTS_FILE, liveDir = LIVE_DIR, sandboxDir = SANDBOX_DIR) {
+  if (!fs.existsSync(file)) return { inputs: null, results: {}, sandbox: [] };
+  const r = readJson(file), sandbox = loadSandbox(sandboxDir);
+  return { inputs: r.inputs || null, results: { ...(r.results || {}), ...loadLive(r.inputs || null, liveDir), ...sandbox.results }, sandbox: sandbox.records };
 }
 
 /** True when every id has a recorded pass. An id that is absent, failed or still `todo` is not a pass. An empty list proves nothing. */

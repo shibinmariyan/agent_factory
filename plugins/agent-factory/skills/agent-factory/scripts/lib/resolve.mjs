@@ -129,7 +129,9 @@ export function resolve(spec, catalog) {
     const minimum = MINIMUM[c.severity];
     const short = (l) => rank(l) > rank(minimum);
     const treatment = label('full', true), design = label('full', false);
-    const out = { id: `${control.id.replace(/:\d+$/, '')}.${c.id}`, event: c.event, severity: c.severity, minimum, treatment, skillTreatment: label('skill', true), mechanisms: mine.map((m) => m.id), evidence, residual: c.residual };
+    const out = { id: `${control.id.replace(/:\d+$/, '')}.${c.id}`, event: c.event, severity: c.severity, minimum, treatment, skillTreatment: label('skill', true), mechanisms: mine.map((m) => m.id), evidence, residual: c.residual,
+      // With the host's sandbox on. Filled only from a recorded sandbox run, and it never changes the label above.
+      sandbox: { pass: 'enforced', fail: 'not-prevented' }[c.sandbox ? recorded.results[`sandbox:${c.sandbox}`] : ''] || 'not-tested' };
     if (short(treatment)) out.below = short(design) ? 'no mechanism' : 'unproved';
     return out;
   }

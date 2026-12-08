@@ -28,6 +28,7 @@ export const PACK = path.join(TMP, 'pack');
 writePack(PACK, generate({ ...spec, resolved: resolve(spec, catalog).resolved }, catalog));
 export const HOOK = path.join(PACK, 'hooks', 'policy.mjs');
 export const RUN = path.join(PACK, 'skills', NAME, 'scripts', 'run.mjs');
+export const VERIFY = path.join(PACK, 'skills', NAME, 'scripts', 'verify.mjs');
 
 const git = (cwd, ...args) => {
   const r = spawnSync('git', ['-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' });
