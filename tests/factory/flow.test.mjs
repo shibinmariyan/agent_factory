@@ -93,9 +93,8 @@ function project() {
   const handoff = (id, v) => fs.writeFileSync(path.join(dir(), 'handoffs', `${id}.json`), JSON.stringify(v));
   const log = () => { for (const caller of ['writer', 'reviewer']) audit(dir(), { time: 't', caller, tool: 'Read', categories: ['read'], decision: 'pass', input: 'h' }); };
   const ok = (...a) => { const r = run(...a); assert.equal(r.status, 0, `${a.join(' ')}: ${r.stderr}`); return r.stdout; };
-  const approve = () => { const opened = ok('gate-open', 'publish'); const nonce = /nonce: ([a-f0-9]+)/.exec(opened)?.[1]; return ok('approve', 'publish', '--by', 'Sam', '--nonce', nonce || ''); };
   const stage = (id, v) => { ok('begin', id); if (v) handoff(id, v); return ok('end', id); };
-  return { pack, proj, run, dir, put, handoff, log, ok, stage, approve };
+  return { pack, proj, run, dir, put, handoff, log, ok, stage };
 }
 const DRAFT = { page: 'docs/usage.md', sources: ['src/tool.txt'], summary: 'ok' };
 const PASS = { verdict: 'pass', problems: [] }, FAIL = { verdict: 'fail', problems: ['The page names an option the tool does not have.'] };
@@ -115,7 +114,7 @@ test('T-run: a failed verdict holds the later stages and the run, and a fix is r
   assert.match(p.run('accept').stderr, /stage review is out of date/);
   assert.match(p.stage('review', PASS), /Verdict: pass/);
   assert.match(p.run('begin', 'polish').stderr, /waits for an approval/);
-  p.approve();
+  p.ok('approve', 'publish', '--by', 'Sam');
   p.stage('polish'); p.log();
   assert.match(p.ok('accept'), /Left out of this run: api \(no API pages in this request; agreed by Sam\)[\s\S]*every verdict is pass/);
 });
@@ -147,7 +146,7 @@ test('T-run: a stage that was left out is required again when a changed file mat
   assert.match(p.run('begin', 'review').stderr, /Stage api was left out of this run, but files were changed that require it: docs\/api\/list.md/);
   assert.match(p.run('accept').stderr, /stage api was left out, but files were changed that require it/);
   p.stage('api', { pages: ['docs/api/list.md'] });
-  p.stage('review', PASS); p.approve(); p.stage('polish'); p.log();
+  p.stage('review', PASS); p.ok('approve', 'publish', '--by', 'Sam'); p.stage('polish'); p.log();
   assert.ok(!/Left out/.test(p.ok('accept')));
 });
 test('T-run: a role whose only stage was left out need not appear in the log', () => {
@@ -228,9 +227,8 @@ function groupProject() {
   const put = (rel, v) => { fs.mkdirSync(path.dirname(path.join(proj, rel)), { recursive: true }); fs.writeFileSync(path.join(proj, rel), v); };
   const handoff = (id, v) => fs.writeFileSync(path.join(dir(), 'handoffs', `${id}.json`), JSON.stringify(v));
   const ok = (...a) => { const r = run(...a); assert.equal(r.status, 0, `${a.join(' ')}: ${r.stderr}`); return r.stdout; };
-  const approve = () => { const opened = ok('gate-open', 'publish'); const nonce = /nonce: ([a-f0-9]+)/.exec(opened)?.[1]; return ok('approve', 'publish', '--by', 'Sam', '--nonce', nonce || ''); };
   const finish = () => {
-    ok('begin', 'notes'); ok('end', 'notes'); ok('begin', 'review'); handoff('review', PASS); ok('end', 'review'); approve();
+    ok('begin', 'notes'); ok('end', 'notes'); ok('begin', 'review'); handoff('review', PASS); ok('end', 'review'); ok('approve', 'publish', '--by', 'Sam');
     for (const caller of ['writer', 'coder', 'reviewer']) audit(dir(), { time: 't', caller, tool: 'Read', categories: ['read'], decision: 'pass', input: 'h' });
     return ok('accept');
   };
@@ -520,19 +518,21 @@ test('handoffs: with roleHandoffs the role is told to write its file and to repl
   const reviewer = out['agents/reviewer.md'];
   assert.match(reviewer, /^tools: .*\bWrite\b/m);
   // Inbox design: the role writes to the stage's inbox file; the run script checks it and copies it into handoffs/.
-  assert.match(reviewer, /Write it with the Write tool to the stage-scoped inbox path printed by the runner/);
-  assert.match(reviewer, /That is the only run-folder write you may make/);
+  assert.match(reviewer, /Write it with the Write tool to the inbox path the orchestrator gave you; that file is the one place outside your write paths you may write/);
+  assert.match(reviewer, /A script checks it and copies it into the run's handoffs/);
   assert.match(reviewer, /at most 2000 characters/);
   const skill = out['skills/doc-pair/SKILL.md'];
-  assert.match(skill, /stage inbox path printed after `Writes:`[\s\S]*you never retype or save its contents/);
+  assert.match(skill, /Give it the inbox path printed after `Writes:`\. The role writes its handoff there itself; `end` checks that file and copies it into `handoffs\/`\. Never write or change either file/);
   assert.doesNotMatch(skill, /Save it unchanged as/);
   // Without the option nothing changes for a pack.
   assert.doesNotMatch(files['agents/reviewer.md'], /inbox path/);
   assert.equal(policy.handoffs, undefined);
+  // One stage has one inbox file, so a role started as several copies cannot use it.
+  assert.ok(rules(validateSpec(ownHandoffs((x) => { x.roles.find((r) => r.id === 'writer').instances = 2; }).s, catalog)).includes('V16'));
 });
 // Owner decision (2026-12-08): a role never drops a finding to fit the reply limit.
 test('handoffs: with a reply limit the role is told never to drop a finding to fit', () => {
-  assert.match(ownHandoffs().out['agents/reviewer.md'], /Never drop a finding to fit: the reply gives the count, the \S+ file holds all of them\./);
+  assert.match(ownHandoffs().out['agents/reviewer.md'], /at most 2000 characters[\s\S]*Never drop a finding to fit: the reply gives the count, the inbox file holds all of them\./);
 });
 test('T-run: with roleHandoffs, beginning a stage again removes the earlier handoff, so the role must write it again', () => {
   const { out } = ownHandoffs();
@@ -540,7 +540,7 @@ test('T-run: with roleHandoffs, beginning a stage again removes the earlier hand
   const run = (...a) => spawnSync(process.execPath, [path.join(pack, 'skills/doc-pair/scripts/run.mjs'), ...a], { cwd: proj, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: proj } });
   const dir = () => path.join(proj, '.agent-factory/runs/doc-pair', fs.readFileSync(path.join(proj, '.agent-factory/runs/doc-pair/ACTIVE'), 'utf8').trim());
   assert.equal(run('start').status, 0);
-  assert.match(run('begin', 'draft').stdout, /Writes: \S+inbox\/draft\.json \(stage-scoped inbox files\)/);
+  assert.match(run('begin', 'draft').stdout, /Writes: \S+inbox\/draft\.json \(the role writes this stage inbox file; `end` checks it and copies it to handoffs\/draft\.json\)/);
   // A file put straight into handoffs/ does not count: the run script takes the handoff only from the inbox.
   fs.writeFileSync(path.join(dir(), 'handoffs/draft.json'), JSON.stringify(DRAFT));
   assert.match(run('end', 'draft').stderr, /inbox\/draft\.json was not written/);

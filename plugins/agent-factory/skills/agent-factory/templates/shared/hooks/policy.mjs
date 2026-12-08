@@ -59,14 +59,6 @@ export function decide(policy, input, projectDir, run, real = (p) => p, state = 
 
   if (SPAWN_TOOLS.has(tool)) {
     if (caller !== 'orchestrator') return deny('A role may not start another agent.');
-    const helperId = String(args.subagent_type || '').startsWith(`${policy.pack}:`) ? String(args.subagent_type).slice(policy.pack.length + 1) : '';
-    const helper = policy.helpers?.[helperId];
-    if (helper) {
-      const asked = TIERS.find((t) => String(args.model || '').toLowerCase().includes(t));
-      if (asked !== helper.model) return deny(`Start helper "${helperId}" with its fixed model tier ${helper.model}.`);
-      if ((state?.helperCalls?.[helperId] || 0) >= helper.maxCallsPerRun) return deny(`Helper "${helperId}" has reached its limit of ${helper.maxCallsPerRun} calls in this run.`);
-      return { decision: 'pass', reason: '', categories: [], caller, targetHelper: helperId };
-    }
     // Model levels (D55): during a run, a role of this pack starts only on the tier the run script worked out for it.
     const target = String(args.subagent_type || '');
     if (policy.models && run && target.startsWith(`${policy.pack}:`)) {
@@ -91,36 +83,29 @@ export function decide(policy, input, projectDir, run, real = (p) => p, state = 
     else if (any(policy.protectedPaths, r)) cats.add('privilege-change');
     else if (policy.forbiddenPaths.some((g) => globToRegExp(g).test(r))) return deny(`${r} is under a path your organisation's policy forbids changing.`);
     else if (r.startsWith(runBase)) {
-      // A role writes only its active stage's inbox file. The runner validates and copies it into handoffs/.
-      const m = policy.handoffs && run ? /^([A-Za-z0-9-]+)\/inbox\/([A-Za-z0-9-]+)(?:-\d+)?\.json$/.exec(r.slice(runBase.length)) : null;
-      const owners = m && m[1] === run ? [[m[2], policy.handoffs[m[2]]]].filter(([, h]) => h) : [];
+      // Role-written handoffs (D56, D60): a role writes one file here, the inbox file of its own stage, while that stage is running in the active run.
+      // The run script checks that file and copies it into handoffs/. Nobody writes handoffs/ through an edit tool in such a pack.
+      const inside = `/${r.slice(runBase.length)}`;
+      const m = policy.handoffs && run ? /^\/([A-Za-z0-9-]+)\/inbox\/([A-Za-z0-9-]+)\.json$/.exec(inside) : null;
+      const h = m && m[1] === run && Object.hasOwn(policy.handoffs, m[2]) ? policy.handoffs[m[2]] : null;
       if (caller !== 'orchestrator') {
-        if (!owners.some(([stage, h]) => h.role === caller && state?.stages?.[stage]?.status === 'running')) return deny('A role writes only its own stage-scoped inbox JSON while that stage is running.');
-        if (tool !== 'Write') return deny('Write the stage inbox JSON as one whole file with the Write tool.');
+        if (!policy.handoffs) return deny('A role does not write in the run folder. It returns its result, and the orchestrator saves it.');
+        if (!(h && h.role === caller && state?.stages?.[m[2]]?.status === 'running')) return deny('A role writes one file in the run folder: the inbox file of its own stage, at the path the orchestrator gave it, while that stage is running.');
+        if (tool !== 'Write') return deny('Write the inbox file whole, with the Write tool.');
         return { decision: 'pass', reason: '', categories: ['handoff'], caller };
       }
-      if (/\/(inbox|handoffs|approvals|receipts|log|snapshots)\/|\/run\.json$|\/ACTIVE$/.test(`/${r.slice(runBase.length)}`)) return deny('Inbox, handoffs, approvals, receipts, snapshots and the log are written only by the active role or the pack scripts.');
-    } else if (who.writePaths && !activeWritePaths(state, caller, who).some((g) => globToRegExp(g).test(r))) {
+      if (policy.handoffs && /\/(inbox|handoffs)\//.test(inside)) return deny('A stage\'s handoff is written by its role into the inbox and copied by the run script, never by the orchestrator. If it is missing or wrong, begin the stage again.');
+      if (/\/(approvals|receipts|log|snapshots)\/|\/run\.json$|\/ACTIVE$/.test(inside)) return deny('Approvals, receipts, snapshots and the log are written only by the pack\'s scripts.');
+    } else if (who.writePaths && !who.writePaths.some((g) => globToRegExp(g).test(r))) {
       return deny(`${r} is outside this role's write paths (${who.writePaths.join(', ') || 'none: the role is read-only'}).`);
     }
     if (any(policy.secretPaths, ` ${r}`)) cats.add('secret-access');
   } else if (tool === 'Bash') {
-    const plain = String(args.command ?? '').replace(/["'\\]/g, '');
-    if (who.bashAllowlist?.length) {
-      const match = /^engram\s+(summary|query|path|explain)(?:\s+[\p{L}\p{N}_.:/@+-]+)*$/u.exec(plain.trim());
-      const allowed = match && who.bashAllowlist.includes(`engram-${match[1]}`) && !/[;&|<>$`()\n\r]/.test(String(args.command ?? ''));
-      if (!allowed) return deny('This role may run only its declared plain, read-only Engram query commands.');
-      return { decision: 'pass', reason: '', categories: ['read'], caller };
-    }
     const c = makeClassifier(policy)(args.command ?? '');
     c.categories.forEach((k) => cats.add(k));
+    const plain = String(args.command ?? '').replace(/["'\\]/g, '');
     const touchesRun = /run\.mjs|\.agent-factory|(^|[\s/])(approvals|receipts|snapshots)(\/|\s|$)|audit\.jsonl|run\.json|(^|[\s/])ACTIVE(\s|$)/.test(plain);
     if (touchesRun && caller !== 'orchestrator') return deny('A role does not run the pack\'s run script or touch the run folder through the shell.');
-    const ignoredHit = (policy.ignoredPaths || []).some((g) => {
-      const folder = g.replace(/^\*\*\//, '').replace(/\/\*\*$/, '');
-      return folder && (plain.includes(folder) || (g.startsWith('**/') && new RegExp(`(?:^|/)${folder}(?:/|\\s|$)`).test(plain)));
-    });
-    if (ignoredHit && caller !== 'orchestrator') return deny('A role may not use shell commands to access a generated or ignored output folder.');
     // The orchestrator may run the run script, as one plain command and nothing else.
     if (touchesRun && !/^\s*node\s+[^\s;|&<>$`()]*run\.mjs(\s+[\p{L}\p{N}._@:-]+)*\s*$/u.test(plain)) return deny('The run folder is changed only by the pack\'s run script, called as one plain command.');
     if (policy.commit && GIT_SETS.test(plain)) return deny('Git settings and the commit identity are the user\'s. Do not set or pass them. If a commit fails because no identity is set, stop and tell the user.');
@@ -158,16 +143,6 @@ export function decide(policy, input, projectDir, run, real = (p) => p, state = 
     if (level === 'gated') return { decision: 'ask', reason: worst ? `${policy.pack}: "${worst}" needs your approval (${caller}).` : `${policy.pack}: ${why}`, categories, caller };
     return { decision: 'pass', reason: '', categories, caller };
   }
-}
-
-function activeWritePaths(state, caller, who) {
-  const active = Object.entries(state?.stages || {}).filter(([, s]) => s?.status === 'running');
-  const scoped = active.flatMap(([id]) => {
-    const stage = (state?.stageDefs || []).find((s) => s.id === id);
-    if (stage?.role !== caller) return [];
-    return state.stages[id]?.sections?.length ? state.stages[id].sections : stage.writePaths?.length ? stage.writePaths : [];
-  });
-  return scoped.length ? scoped : (who.writePaths || []);
 }
 
 /** Appends one hash-chained entry to the run's audit log. Takes a lock folder; throws if it cannot. */
@@ -236,7 +211,7 @@ function main() {
     let state = null;
     if ((policy.commit || policy.handoffs) && run) {
       // A run record that cannot be read blocks the call, like any other failure here.
-      state = { stages: JSON.parse(fs.readFileSync(path.join(runsDir, run, 'run.json'), 'utf8')).stages || {}, stageDefs: policy.stages || [], ...(policy.commit ? { branch: branchOf(projectDir) } : {}) };
+      state = { stages: JSON.parse(fs.readFileSync(path.join(runsDir, run, 'run.json'), 'utf8')).stages || {}, ...(policy.commit ? { branch: branchOf(projectDir) } : {}) };
     }
     if (policy.models && run) {
       // The table the run script wrote. Missing is not an error here: the decision says to run `models` first. A file that is there and cannot be read blocks.
@@ -244,20 +219,12 @@ function main() {
       try { models = JSON.parse(fs.readFileSync(path.join(runsDir, run, 'models.json'), 'utf8')).roles || null; } catch (e) { if (e.code !== 'ENOENT') throw e; }
       state = { ...(state || {}), models };
     }
-    if (policy.helpers && run) {
-      const file = path.join(runsDir, run, 'log', 'audit.jsonl');
-      const calls = {};
-      if (fs.existsSync(file)) for (const line of fs.readFileSync(file, 'utf8').split('\n').filter(Boolean)) {
-        try { const row = JSON.parse(line); if (row.decision === 'pass' && row.targetHelper) calls[row.targetHelper] = (calls[row.targetHelper] || 0) + 1; } catch { throw new Error('the helper call audit is damaged'); }
-      }
-      state = { ...(state || {}), helperCalls: calls };
-    }
     const d = decide(policy, input, fs.realpathSync(projectDir), run, realParent, state);
     if (!d) return;
     if (run) {
       audit(path.join(runsDir, run), {
         time: new Date().toISOString(), caller: d.caller, tool: input.tool_name, categories: d.categories, decision: d.decision,
-        input: crypto.createHash('sha256').update(JSON.stringify(input.tool_input ?? null)).digest('hex'), ...(d.targetHelper ? { targetHelper: d.targetHelper } : {}),
+        input: crypto.createHash('sha256').update(JSON.stringify(input.tool_input ?? null)).digest('hex'),
       });
     }
     if (d.decision !== 'pass') say(d.decision, d.reason);

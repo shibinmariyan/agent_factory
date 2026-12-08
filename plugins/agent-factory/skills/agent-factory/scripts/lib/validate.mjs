@@ -23,7 +23,7 @@ const UNSAFE_ARG = /^[/~]|(^|\/)\.|\.(pem|p12|pfx|key)$|(^|\/)(id_(rsa|dsa|ecdsa
 const DESCRIPTIVE = /^(exclusions|threatModel|notApplicable|roles\[\d+\]\.exclusions|dataHandling\.neverStore|policies)/;
 const M1_CHECKS = new Set(['result-matches', 'result-not-matches', 'file-exists', 'file-absent', 'file-matches']);
 const SKILL_KEYS = new Set(['name', 'description', 'license', 'compatibility', 'allowed-tools']);
-const AGENT_KEYS = new Set(['name', 'description', 'tools', 'maxTurns', 'model']);
+const AGENT_KEYS = new Set(['name', 'description', 'tools']);
 const HOST_TOOLS = new Set(['Read', 'Glob', 'Grep', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Bash', 'Skill', 'WebFetch', 'WebSearch', 'TodoWrite']);
 const EDIT_TOOLS = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'];
 const isNetTool = (t) => t === 'WebFetch' || t === 'WebSearch' || t.startsWith('mcp__');
@@ -38,7 +38,7 @@ export function parseFrontmatter(text) {
   if (end < 0) return { error: 'frontmatter is not closed' };
   const data = {};
   for (const line of lines.slice(1, end)) {
-    const m = /^([a-z][A-Za-z0-9-]*): (.+)$/.exec(line);
+    const m = /^([a-z][a-z-]*): (.+)$/.exec(line);
     if (!m) return { error: `not a single-line "key: value" pair: ${line}` };
     let v = m[2];
     if (v.startsWith('"')) { try { v = JSON.parse(v); } catch { return { error: `bad quoted value for ${m[1]}` }; } }
@@ -52,9 +52,6 @@ export function parseFrontmatter(text) {
 /** Rules for agent and team packs: V05 (role text), V06, V07 (tools and review), V11 (network tools), V16 (stages, handoffs, gates). */
 function roleRules(spec, catalog, err) {
   const roles = spec.roles, ids = roles.map((r) => r.id), name = spec.identity.name;
-  const helpers = spec.helpers || [], helperIds = helpers.map((h) => h.id);
-  if (new Set(helperIds).size !== helperIds.length || helperIds.some((id) => ids.includes(id))) err('V04', 'helper ids must be unique and differ from stage-role ids');
-  for (const h of helpers) if (h.tools.some((t) => !['Read', 'Glob', 'Grep'].includes(t))) err('V06', `helper ${h.id}: helpers are read-only and may use only Read, Glob and Grep`);
   if (new Set(ids).size !== ids.length) err('V04', 'role ids must be unique');
   if (ids.includes('orchestrator')) err('V04', 'no role may be called "orchestrator"');
   const skillIds = (spec.skills || []).map((s) => s.id);
@@ -77,7 +74,6 @@ function roleRules(spec, catalog, err) {
       else if (!HOST_TOOLS.has(t) && !t.startsWith('mcp__')) err('V06', `role ${r.id}: unknown tool "${t}"`);
       if (isNetTool(t) && !declared.has(t)) err('V11', `role ${r.id}: tool ${t} is not declared under \`network.tools\``);
     }
-    if (r.bashAllowlist?.length && !r.tools.includes('Bash')) err('V06', `role ${r.id}: bashAllowlist needs Bash in its tool list`);
     if (!r.writePaths.length && r.tools.some((t) => EDIT_TOOLS.includes(t))) err('V07', `role ${r.id}: it has no write paths, so it may not have a file-edit tool`);
     for (const p of r.writePaths) if (!/^[A-Za-z0-9._/*?@+-]+$/.test(p) || /^[/~]|^\.\/|(^|\/)\.\.(\/|$)|^\.(git|claude|agent-factory)(\/|$)/.test(p) || ['zq/zq/zq.zq', 'zq'].some((probe) => globToRegExp(p).test(probe))) err('V07', `role ${r.id}: write path "${p}" must be a path inside the project, not the whole project, and not under .git, .claude or .agent-factory`);
     for (const x of r.reviewsRoles || []) {
@@ -124,6 +120,7 @@ function roleRules(spec, catalog, err) {
   // Stages that run at the same time: different roles, write paths that cannot meet, and no order between them.
   const before = (g) => g.split(/[*?]/)[0];
   // Role-written handoffs (D56), reply limit (D57), branch names (D59).
+  if (coord.roleHandoffs) for (const s of coord.stages) if (s.writes && (roles.find((r) => r.id === s.role)?.instances || 1) > 1) err('V16', `stage ${s.id}: with \`roleHandoffs\`, a role with several instances cannot write the stage's one inbox file`);
   if ((coord.branchPattern || coord.branchHint) && !coord.commitAfter) err('V16', '`branchPattern` and `branchHint` need `commitAfter`');
   if (coord.branchHint && !coord.branchPattern) err('V16', '`branchHint` needs `branchPattern`');
   if (coord.branchPattern) {
@@ -135,12 +132,9 @@ function roleRules(spec, catalog, err) {
     if (members.length < 2) err('V16', `group ${group} has one stage; a group needs two or more`);
     if (new Set(members.map((s) => s.role)).size !== members.length) err('V16', `group ${group}: each stage needs a different role. Use \`instances\` for copies of one role.`);
     for (const s of members) if ((s.after || []).some((a) => members.some((m) => m.id === a))) err('V16', `group ${group}: stage ${s.id} comes after another stage of the group, so they cannot run together`);
-    for (const s of members) for (const p of s.writePaths || []) {
-      if (!(roles.find((r) => r.id === s.role)?.writePaths || []).some((parent) => before(p).startsWith(before(parent)))) err('V16', `stage ${s.id}: write path ${p} is outside role ${s.role}'s declared paths`);
-    }
     for (const [i, a] of members.entries()) for (const b of members.slice(i + 1)) {
       if (a.role === b.role) continue;
-      for (const x of a.writePaths || roles.find((r) => r.id === a.role)?.writePaths || []) for (const y of b.writePaths || roles.find((r) => r.id === b.role)?.writePaths || []) {
+      for (const x of roles.find((r) => r.id === a.role)?.writePaths || []) for (const y of roles.find((r) => r.id === b.role)?.writePaths || []) {
         if (before(x).startsWith(before(y)) || before(y).startsWith(before(x))) err('V16', `group ${group}: ${a.role} may write ${x} and ${b.role} may write ${y}. Roles that work at the same time need write paths that cannot overlap.`);
       }
     }
@@ -326,20 +320,10 @@ export function validatePack(dir, catalog, { hostCheck = false } = {}) {
   }
   for (const rel of present) if (!(rel in files)) err('V03', `unexpected file: ${rel}`);
 
-  const agentSpecs = new Map([...(spec.roles || []), ...(spec.helpers || [])].map((x) => [x.id, x]));
   for (const rel of Object.keys(files).filter((f) => f.startsWith('agents/'))) {
     const fm = parseFrontmatter(files[rel]);
     if (fm.error) { err('V13', `${rel}: ${fm.error}`); continue; }
     for (const k of Object.keys(fm.data)) if (!AGENT_KEYS.has(k)) err('V13', `${rel}: frontmatter field "${k}" is not one the factory has verified for role files`);
-    const id = path.basename(rel, '.md'), item = agentSpecs.get(id);
-    if (!item) err('V13', `${rel}: no matching role or helper spec`);
-    if (fm.data.maxTurns !== undefined && (!/^\d+$/.test(String(fm.data.maxTurns)) || Number(fm.data.maxTurns) < 1 || Number(fm.data.maxTurns) > 200)) err('V13', `${rel}: maxTurns must be an integer from 1 to 200`);
-    if (item?.maxTurns !== undefined && Number(fm.data.maxTurns) !== item.maxTurns) err('V13', `${rel}: maxTurns must match the spec (${item.maxTurns})`);
-    if ((spec.helpers || []).some((h) => h.id === id)) {
-      const helper = spec.helpers.find((h) => h.id === id);
-      if (fm.data.model !== helper.model) err('V13', `${rel}: helper model must match its fixed model tier ${helper.model}`);
-      if (Number(fm.data.maxTurns) !== helper.maxTurns) err('V13', `${rel}: helper maxTurns must match the spec (${helper.maxTurns})`);
-    }
     if (files[rel].split('\n').length > 150) err('V14', `${rel}: longer than 150 lines`);
   }
 

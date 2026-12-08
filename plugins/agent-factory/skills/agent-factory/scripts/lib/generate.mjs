@@ -205,7 +205,7 @@ function teamFiles(spec, catalog, view, files) {
   const protectedBranches = coord.protectedBranches || ['main', 'master'];
   const writtenByOptional = new Set(coord.stages.filter((s) => s.optional && s.writes).map((s) => s.writes));
   const levels = spec.roles.some((x) => x.modelStep !== undefined);
-  // Role-written inbox handoffs and the reply limit.
+  // Role-written handoffs through the run's inbox (D56, D60) and the reply limit (D57).
   const own = !!coord.roleHandoffs, limit = coord.replyLimit;
   const stageLines = coord.stages.map((s) => {
     const role = roles.get(s.role), n = role.instances || 1;
@@ -219,19 +219,18 @@ function teamFiles(spec, catalog, view, files) {
       if (s.triggers) line += `The run script requires it after all if a file matching ${s.triggers.map((g) => `\`${g}\``).join(', ')} is changed during the run; run it then. `;
       line += 'Otherwise: ';
     }
-    if (n > 1) line += `For a multi-module task, choose up to ${n} non-overlapping directory globs beneath this stage's Paths and run \`node scripts/run.mjs begin ${s.id} --sections <glob-1> <glob-2> [<glob-3>]\`; the runner checks that they are disjoint and inside the declared write paths. Start one copy per glob in one parallel batch, tell each copy its one assigned section and inbox file, and end the stage only after all copies reply. For a smaller task, use one copy and the ordinary \`begin ${s.id}\`. `;
-    else line += `Run \`node scripts/run.mjs begin ${s.id}\`; it prints the file paths for this stage. `;
-    line += n > 1 ? `Start the subagent \`${name}:${s.role}\` with the Agent tool for each selected section. ` : `Start the subagent \`${name}:${s.role}\` with the Agent tool. `;
+    line += `Run \`node scripts/run.mjs begin ${s.id}\`; it prints the file paths for this stage. `;
+    line += n > 1 ? `Start up to ${n} copies of the subagent \`${name}:${s.role}\` at once with the Agent tool, each with a separate part of the work that touches different files. ` : `Start the subagent \`${name}:${s.role}\` with the Agent tool. `;
     if (levels) line += `Pass as \`model\` the tier that \`models.json\` in the run folder gives for \`${s.role}\`; never start a role without a \`model\`, and never with another one. `;
     line += 'In the prompt give the user\'s request and the task for this stage';
     line += (s.reads || []).length ? `, and tell it to read ${s.reads.map((h) => `\`handoffs/${h}.json\``).join(' and ')} at the paths printed${s.reads.some((h) => writtenByOptional.has(h)) ? ' (a handoff from a stage that was left out does not exist; tell the role so)' : ''}. ` : '. ';
-    if (s.writes && own) line += `Give each copy its own stage inbox path printed after \`Writes:\`. The role writes its compact structured JSON there with the Write tool; you never retype or save its contents. It returns only a status envelope: verdict, docPath, filesChanged, openQuestions and notVerified${limit ? ` (at most ${limit} characters)` : ''}. JSON handoffs are at most 15 lines. Long reports, tables and diffs stay in docs/<folder>/<ticket>.md. `;
-    else if (s.writes) line += `Its reply must be one compact JSON object with the fields ${fieldList(handoffs[s.writes])}${n > 1 ? '; combine the copies by path without changing report content' : ''}. Keep it to at most 15 lines; long reports and diffs belong in Markdown documents. `;
+    if (s.writes && own) line += `Give it the inbox path printed after \`Writes:\`. The role writes its handoff there itself; \`end\` checks that file and copies it into \`handoffs/\`. Never write or change either file, and do not ask for the handoff's content in the reply. Its reply to you is short${limit ? ` (at most ${limit} characters)` : ''}: the verdict if the stage has one, the files changed, counts and open points. `;
+    else if (s.writes) line += `Its reply must be one JSON object with the fields ${fieldList(handoffs[s.writes])}${n > 1 ? '; merge the copies\' replies into one object without changing their content' : ''}. Save it unchanged as \`handoffs/${s.writes}.json\` at the path printed. `;
     line += `Then run \`node scripts/run.mjs end ${s.id}\`. If it fails, show the user why; you may begin the stage again at most ${coord.maxRetries} time${coord.maxRetries === 1 ? '' : 's'}.`;
     if (s.verdict) line += ` **Verdict:** the field \`${s.verdict}\` must be exactly \`pass\` or \`fail\`, and the run script reads it. On \`fail\`, show the user the findings, begin again the stage of the role whose work was judged, giving it the findings, and then run this stage again. The stages between are out of date and run again too. Never change the work or the verdict yourself. The stages after this one do not start until it is \`pass\`.`;
     if (s.gateAfter) {
       const g = gates[s.gateAfter];
-      line += ` **Gate \`${s.gateAfter}\`:** first run \`node scripts/run.mjs gate-open ${s.gateAfter}\`, then show the user \`plan.md\`, the gate artifact and the printed nonce: ${g.shows} Wait for a new user confirmation turn after showing them. Only then run \`node scripts/run.mjs approve ${s.gateAfter} --by <their name> --nonce <nonce they saw>\`. An approval written before the artifacts were shown is rejected.${g.approvals > 1 ? ` This gate needs ${g.approvals} approvals from different people; ask for each one.` : ''} If they say no, stop.`;
+      line += ` **Gate \`${s.gateAfter}\`:** stop and show the user: ${g.shows} Ask whether they approve. Only when they say yes, run \`node scripts/run.mjs approve ${s.gateAfter} --by <their name>\`.${g.approvals > 1 ? ` This gate needs ${g.approvals} approvals from different people; ask for each one.` : ''} If they say no, stop.`;
     }
     return line;
   });
@@ -253,10 +252,9 @@ function teamFiles(spec, catalog, view, files) {
       : 'If they are not available to you, stop and tell the user: this pack was installed without its agents and hooks (a skills-only copy), and it does not run that way.',
     orchestration: (spec.orchestration || []).length ? spec.orchestration : ['None beyond the stages below.'],
     roleTypes: spec.roles.map((x) => `\`${name}:${x.id}\``).join(', '),
-    helperTypes: (spec.helpers || []).map((x) => `\`${name}:${x.id}\``).join(', ') || 'none',
     stageLines, lastN: stageLines.length + 2,
     startLine: levels ? 'Run `node scripts/run.mjs start --models <tier>`, with the tier of the model you are running on (`fable`, `opus`, `sonnet` or `haiku`); in solo mode add `--solo`. It prints the run folder and the model tier of each role.' : 'Run `node scripts/run.mjs start` (in solo mode: `node scripts/run.mjs start --solo`). It prints the run folder.',
-    saveRule: own ? 'Give each role only what its stage lists. A role writes its own handoff file; you never write, correct or complete it.' : 'Give each role only what its stage lists. Save a role\'s reply unchanged; do not correct or complete it.',
+    saveRule: own ? 'Give each role only what its stage lists. A role writes its own handoff, into the run\'s inbox; the run script copies it. You never write, correct or complete it.' : 'Give each role only what its stage lists. Save a role\'s reply unchanged; do not correct or complete it.',
     limitLines: [
       `A stage may be retried ${coord.maxRetries} time${coord.maxRetries === 1 ? '' : 's'} after a failed check, and sent back for fixes ${coord.maxFixCycles} time${coord.maxFixCycles === 1 ? '' : 's'}. The run script refuses more.`,
       ...(coord.stages.some((s) => s.group) ? ['Tell the user that stages ran at the same time only when `node scripts/run.mjs accept` or `status` says they did.'] : []),
@@ -268,13 +266,11 @@ function teamFiles(spec, catalog, view, files) {
   files[`skills/${name}/scripts/verify.mjs`] = tpl('shared/run/verify.mjs');
   files[`skills/${name}/scripts/run-config.json`] = stable({
     pack: name, hooks: true, solo: solo.ok, minHostVersion: MIN_HOST_VERSION, stages: coord.stages, handoffs, gates,
-    helpers: spec.helpers || [],
     forbiddenPaths: r.policy?.forbiddenPaths || [],
     neverStore: (r.policy?.neverStore || []).map((v) => ({ label: v, pattern: v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') })),
-    roles: Object.fromEntries(spec.roles.map((x) => [x.id, { writePaths: x.writePaths, ...(x.maxTurns !== undefined ? { maxTurns: x.maxTurns } : {}), ...(x.instances !== undefined ? { instances: x.instances } : {}), ...(x.bashAllowlist ? { bashAllowlist: x.bashAllowlist } : {}), ...(x.modelStep !== undefined ? { modelStep: x.modelStep } : {}) }])),
+    roles: Object.fromEntries(spec.roles.map((x) => [x.id, { writePaths: x.writePaths, ...(x.modelStep !== undefined ? { modelStep: x.modelStep } : {}) }])),
     ...(levels ? { models: { cap: coord.modelCap || 'fable', floor: coord.modelFloor || 'haiku' } } : {}),
     maxRetries: coord.maxRetries, maxFixCycles: coord.maxFixCycles,
-    ...(coord.closingRecord ? { closingRecord: true } : {}), deviationRequestLimit: coord.deviationRequestLimit || 3,
     ...(coord.ignoredPaths ? { ignoredPaths: coord.ignoredPaths } : {}),
     ...(coord.commitAfter ? { commits: true } : {}), ...(own ? { roleHandoffs: true } : {}), ...(limit ? { replyLimit: limit } : {}),
   });
@@ -284,7 +280,6 @@ function teamFiles(spec, catalog, view, files) {
     const mine = coord.stages.filter((s) => s.role === role.id && s.writes);
     const roleFile = render(tpl('shared/role.md.tpl'), {
       ...role, pack: name, description: role.objective,
-      frontmatterExtra: role.maxTurns === undefined ? '' : `maxTurns: ${role.maxTurns}`,
       tools: [...new Set([...role.tools, 'Read', ...(own && mine.length ? ['Write'] : []), ...((role.skills || []).length || (role.conditionalSkills || []).length ? ['Skill'] : [])])].join(', '),
       writePathsLine: role.writePaths.length ? role.writePaths.map((p) => `\`${p}\``).join(', ') : 'none. You are read-only.',
       orgRules: none((spec.policies?.unstructured || []).filter((u) => (u.roles || []).includes(role.id)).map((u) => `${u.text} (from ${u.source})`)),
@@ -293,16 +288,15 @@ function teamFiles(spec, catalog, view, files) {
         ...(role.conditionalSkills || []).map((c) => `Load the skill \`${name}:${c.skill}\` (named \`${c.skill}\` in a skills-only copy) with the Skill tool only when ${c.when} Otherwise do not load it. ${skills.get(c.skill).description}`),
       ]),
       replyLine: mine.length && own
-        ? `${mine.map((s) => `For stage \`${s.id}\`, write one compact JSON object with exactly these fields: ${fieldList(handoffs[s.writes])}.`).join(' ')} Write it with the Write tool to the stage-scoped inbox path printed by the runner. That is the only run-folder write you may make. Put prose, tables, diffs and full findings in the stage's Markdown document under docs/<folder>/<ticket>.md; keep JSON to at most 15 lines of ids, paths, verdicts and short flags. Then return only a short status envelope to JARVIS: verdict, docPath, filesChanged, openQuestions and notVerified${limit ? ` (at most ${limit} characters)` : ''}.`
+        ? `${mine.map((s) => `For stage \`${s.id}\`, write one JSON object and nothing else, with exactly these fields: ${fieldList(handoffs[s.writes])}.`).join(' ')} Write it with the Write tool to the inbox path the orchestrator gave you; that file is the one place outside your write paths you may write. A script checks it and copies it into the run's handoffs. Then reply to the orchestrator in plain text${limit ? `, at most ${limit} characters` : ''}: the verdict if your stage has one, the files you changed, the count of findings or open points, and the ones that block. Never drop a finding to fit: the reply gives the count, the inbox file holds all of them.`
         : mine.length
-        ? `${mine.map((s) => `For stage \`${s.id}\`, reply with one compact JSON object and nothing else, with exactly these fields: ${fieldList(handoffs[s.writes])}.`).join(' ')} Keep the handoff to at most 15 lines. Long reports and diffs belong in a Markdown document.`
+        ? `${mine.map((s) => `For stage \`${s.id}\`, reply with one JSON object and nothing else, with exactly these fields: ${fieldList(handoffs[s.writes])}.`).join(' ')} The orchestrator saves your reply as a handoff file, and a script checks it.`
         : 'Reply with a short, plain account of what you did, what you checked and what you could not do.',
     });
-    files[`agents/${role.id}.md`] = roleFile.replace(/\n\n---\n/, '\n---\n');
+    files[`agents/${role.id}.md`] = roleFile;
     // The same text without frontmatter, inside the skill folder, for solo mode.
     if (solo.ok) files[`skills/${name}/roles/${role.id}.md`] = roleFile.slice(roleFile.indexOf('\n---\n') + 5);
   }
-  for (const helper of spec.helpers || []) files[`agents/${helper.id}.md`] = render(tpl('shared/helper.md.tpl'), helper);
   for (const sk of (spec.skills || [])) {
     files[`skills/${sk.id}/SKILL.md`] = render(tpl('shared/role-skill.md.tpl'), {
       ...sk, pack: name, licence: spec.identity.licence, factoryVersion: r.factoryVersion,
@@ -319,13 +313,7 @@ function teamFiles(spec, catalog, view, files) {
     pack: name, ...table, ...commit,
     ...(spec.roles.some((x) => x.modelStep !== undefined) ? { models: true } : {}),
     ...(own ? { handoffs: Object.fromEntries(coord.stages.filter((s) => s.writes).map((s) => [s.id, { role: s.role, writes: s.writes }])) } : {}),
-    stages: coord.stages,
-    ignoredPaths: coord.ignoredPaths || [],
-    callers: {
-      ...Object.fromEntries(Object.entries(r.actions).map(([who, levels]) => [who, { levels, writePaths: roles.has(who) ? roles.get(who).writePaths : null, ...(roles.has(who) && roles.get(who).bashAllowlist ? { bashAllowlist: roles.get(who).bashAllowlist } : {}) }])),
-      ...Object.fromEntries((spec.helpers || []).map((helper) => [helper.id, { levels: { read: 'allowed' }, writePaths: [] }])),
-    },
-    helpers: Object.fromEntries((spec.helpers || []).map((helper) => [helper.id, { model: helper.model, maxCallsPerRun: helper.maxCallsPerRun }])),
+    callers: Object.fromEntries(Object.entries(r.actions).map(([who, levels]) => [who, { levels, writePaths: roles.has(who) ? roles.get(who).writePaths : null }])),
     forbiddenPaths: r.policy?.forbiddenPaths || [],
     tools: Object.fromEntries((spec.network.tools || []).map((t) => [t.tool, { category: t.category || 'network', domains: t.domains || [] }])),
   });

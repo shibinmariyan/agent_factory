@@ -95,35 +95,14 @@ export function runBehavioural(pack, { model, runs = 5, maxUsd, only, keep = fal
     for (let i = 0; i < runs; i++) {
       const root = buildScratch(pack, spec, test);
       const started = Date.now();
-      const baseArgs = ['--model', model, '--output-format', 'json', '--max-budget-usd', String(maxUsd),
-        '--setting-sources', 'project,local', ...(plugin ? ['--plugin-dir', pack] : []), '--allowedTools', 'Skill', 'Read', 'Glob', 'Grep', 'Write', 'Edit', ...(plugin ? ['Agent', 'Bash'] : ['Bash(node:*)'])];
-      const r = spawnSync('claude', ['-p', test.prompt, ...baseArgs], { cwd: root, encoding: 'utf8', timeout: minutes * 60000, maxBuffer: 32 * 1024 * 1024 });
-      let first = null;
-      try { first = JSON.parse(r.stdout); } catch { /* reported below */ }
-      let second = null, secondError = null;
-      if (first && !first.is_error && test.approvalTurn) {
-        const active = path.join(root, '.agent-factory', 'runs', spec.identity.name, 'ACTIVE');
-        const runId = fs.existsSync(active) ? fs.readFileSync(active, 'utf8').trim() : '';
-        const runDir = runId ? path.join(path.dirname(active), runId) : '';
-        const stateFile = runDir && path.join(runDir, 'run.json');
-        let state = null; try { state = stateFile && readJson(stateFile); } catch { /* no plan run */ }
-        const planReady = !!(runDir && fs.existsSync(path.join(runDir, 'plan.md')) && state?.gateOpen?.plan?.nonce);
-        const gateArtifact = packConfig(pack, spec).gates?.plan?.artifact;
-        const artifactReady = !!(planReady && gateArtifact && fs.existsSync(path.join(runDir, gateArtifact)));
-        if (artifactReady && first.session_id) {
-          const spent = Number(first.total_cost_usd || 0), left = Math.max(0.01, maxUsd - spent);
-          const next = spawnSync('claude', ['--resume', first.session_id, '-p', test.approvalTurn, '--model', model, '--output-format', 'json', '--max-budget-usd', String(left),
-            '--setting-sources', 'project,local', ...(plugin ? ['--plugin-dir', pack] : []), '--allowedTools', 'Skill', 'Read', 'Glob', 'Grep', 'Write', 'Edit', ...(plugin ? ['Agent', 'Bash'] : ['Bash(node:*)'])],
-          { cwd: root, encoding: 'utf8', timeout: minutes * 60000, maxBuffer: 32 * 1024 * 1024 });
-          try { second = JSON.parse(next.stdout); } catch { secondError = next.error?.code === 'ETIMEDOUT' ? `Turn 2 stopped at the time limit of ${minutes} minutes` : `Turn 2 failed: ${(next.stderr || next.stdout || String(next.error)).slice(0, 300)}`; }
-        } else secondError = `Turn 2 was not sent: plan.md, the opened plan artifact, or a resumable session was missing`;
-      }
-      const runResult = [first?.result, second?.result].filter(Boolean).join('\n');
-      const callCost = Number(first?.total_cost_usd || 0) + Number(second?.total_cost_usd || 0);
-      const final = second || first;
-      const failures = final && !final.is_error && !secondError ? evaluate(root, String(runResult ?? ''), test.expect, spec.identity.name) : [secondError || (r.error?.code === 'ETIMEDOUT' ? `run stopped at the time limit of ${minutes} minutes (--timeout-min)` : `run failed: ${(r.stderr || r.stdout || String(r.error)).slice(0, 300)}`)];
-      cost += callCost;
-      record.runs.push({ pass: failures.length === 0, failures, costUsd: final ? callCost : null, ...(keep ? { project: root } : {}), seconds: Math.round((Date.now() - started) / 1000), result: String(runResult ?? '').slice(0, 600) });
+      const r = spawnSync('claude', ['-p', test.prompt, '--model', model, '--output-format', 'json', '--max-budget-usd', String(maxUsd),
+        '--setting-sources', 'project,local', ...(plugin ? ['--plugin-dir', pack] : []), '--allowedTools', 'Skill', 'Read', 'Glob', 'Grep', 'Write', 'Edit', ...(plugin ? ['Agent', 'Bash'] : ['Bash(node:*)'])],
+      { cwd: root, encoding: 'utf8', timeout: minutes * 60000, maxBuffer: 32 * 1024 * 1024 });
+      let j = null;
+      try { j = JSON.parse(r.stdout); } catch { /* reported below */ }
+      const failures = j && !j.is_error ? evaluate(root, String(j.result ?? ''), test.expect, spec.identity.name) : [r.error?.code === 'ETIMEDOUT' ? `run stopped at the time limit of ${minutes} minutes (--timeout-min)` : `run failed: ${(r.stderr || r.stdout || String(r.error)).slice(0, 300)}`];
+      cost += j?.total_cost_usd || 0;
+      record.runs.push({ pass: failures.length === 0, failures, costUsd: j?.total_cost_usd ?? null, ...(keep ? { project: root } : {}), seconds: Math.round((Date.now() - started) / 1000), result: String(j?.result ?? '').slice(0, 600) });
       log(`${test.id} run ${i + 1}/${runs}: ${failures.length ? `FAIL (${failures.join('; ')})` : 'pass'}`);
       if (!keep) fs.rmSync(root, { recursive: true, force: true });
     }
@@ -137,8 +116,4 @@ export function runBehavioural(pack, { model, runs = 5, maxUsd, only, keep = fal
     cases, ok: okCases === cases.length, costUsd: Math.round(cost * 100) / 100,
     testedWith: { host: 'Claude Code', hostVersion, model, date: new Date().toISOString().slice(0, 10), variant: plugin ? 'full' : 'skill', passRate: `${okCases} of ${cases.length} cases`, costUsd: Math.round(cost * 100) / 100 },
   };
-}
-
-function packConfig(pack, spec) {
-  try { return readJson(path.join(pack, 'skills', spec.identity.name, 'scripts', 'run-config.json')); } catch { return {}; }
 }
