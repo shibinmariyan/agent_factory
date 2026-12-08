@@ -279,7 +279,7 @@ function teamFiles(spec, catalog, view, files) {
       line += `This stage is in the group \`${s.group}\` with ${mates}, and they work at the same time. For the group, change the order of the steps: first run \`begin\` for every stage of the group that is not left out (one \`begin\` call may name them all), then start all their subagents in one message, and as each replies ${own ? '' : 'save its handoff and '}run its \`end\`. `;
     }
     if (s.optional) {
-      line += `This stage is optional. Leave it out only when the request does not need this role's work. Tell the user which stage you would leave out and why, and only when they agree run \`node scripts/run.mjs skip ${s.id} --by <their name> --why <the reason in plain words, no punctuation>\`, then go to the next stage. `;
+      line += `This stage is optional. Leave it out only when the request does not need this role's work. Tell the user which stage you would leave out and why, and only when they agree write the reason, in a sentence or two, to \`notes/skip.md\` in the run folder with the Write tool, run \`node scripts/run.mjs skip ${s.id} --by <their name>\`, then go to the next stage. `;
       if (s.triggers) line += `The run script requires it after all if a file matching ${s.triggers.map((g) => `\`${g}\``).join(', ')} is changed during the run; run it then. `;
       line += 'Otherwise: ';
     }
@@ -302,7 +302,7 @@ function teamFiles(spec, catalog, view, files) {
   if (levels) stageLines.unshift('**Models.** If you did not pass `--models` to `start`, run `node scripts/run.mjs models <tier>` with the tier of the model you are running on (`fable`, `opus`, `sonnet` or `haiku`). The script, not you, works out the tier for each role and writes `models.json` in the run folder. Show the user the table it prints. If it says the levels cannot be met or that they collapsed, tell the user before any approval and let them decide whether to go on. Only if the host later refuses to start a role and the refusal names the model: run `node scripts/run.mjs models <tier> --host-max <the strongest tier the refusal allows>`, show the new table, and start the role again. The script allows this once in a run and only to a lower tier. Every other refusal is final.');
   if (coord.commitAfter) {
     stageLines.unshift(`**Branch.** Run \`git status\` and \`git branch --show-current\`, each as its own command. If the branch is ${protectedBranches.map((b) => `\`${b}\``).join(' or ')}, create a branch for this task with \`git switch -c <name>\`, named after the ticket id when the user gave one, unless the user told you to stay on a branch they named.${coord.branchHint ? ` A task branch is named ${coord.branchHint}; the policy hook refuses a commit on a branch named any other way.` : ''} Leave uncommitted changes exactly as they are: do not stash, reset or discard them. Tell the user which branch the work is on.`);
-    stageLines.push(`**Commit.** Only after stage \`${coord.commitAfter}\` has passed. Run \`git add\` naming only the files this run changed, then \`git commit\` with a message that says what changed and why, each as its own command. The policy hook refuses a commit before \`${coord.commitAfter}\` has passed, and on ${protectedBranches.map((b) => `\`${b}\``).join(' or ')}. Never set or pass a git setting or identity (\`git config\`, \`git -c\`); the hook refuses it. If the commit fails because no identity is set, stop and tell the user. Never push; a push is the user's decision.`);
+    stageLines.push(`**Commit.** Only after stage \`${coord.commitAfter}\` has passed. Write the commit message, saying what changed and why, to \`commit-msg.md\` in the run folder with the Write tool. It may have several lines and any punctuation. Then run \`node scripts/run.mjs commit\`, with no arguments. The script stages exactly the files the stages of this run changed, looks for a secret in the message and in the added lines, and commits. It refuses before \`${coord.commitAfter}\` has passed, and on ${protectedBranches.map((b) => `\`${b}\``).join(' or ')}. Do not run \`git add\` or \`git commit\` yourself during a run: the policy hook refuses both. Never set or pass a git setting or identity (\`git config\`, \`git -c\`); the hook refuses it. If the commit fails because no identity is set, stop and tell the user. Never push; a push is the user's decision.`);
   }
 
   const solo = soloMode(spec, catalog);
@@ -323,13 +323,14 @@ function teamFiles(spec, catalog, view, files) {
       `A stage may be retried ${coord.maxRetries} time${coord.maxRetries === 1 ? '' : 's'} after a failed check, and sent back for fixes ${coord.maxFixCycles} time${coord.maxFixCycles === 1 ? '' : 's'}. The run script refuses more.`,
       ...(coord.stages.some((s) => s.group) ? ['Tell the user that stages ran at the same time only when `node scripts/run.mjs accept` or `status` says they did.'] : []),
       'While a run is active, the pack\'s policy hook also checks your own tool calls. If a call is denied, do not look for another way; tell the user.',
-      'During a run you change no file with a file tool except `plan.md` and `decisions.md` in the run folder, and your shell is the run script, the git commands the stages name, and commands that read. The hook refuses the rest.',
+      'During a run you change no file with a file tool except, in the run folder, `plan.md`, `decisions.md`, `commit-msg.md` and the notes the run script reads (`notes/skip.md`, `notes/flag-<stage>.md`). Your shell is the run script, the git commands the stages name, and commands that read. Text with punctuation never goes on the command line of the run script: it goes in one of those files. The hook refuses the rest.',
       'If `accept` says a file changed outside any stage, show the user that file\'s diff and the exact `accept --allow` command it printed, and stop. Only the user runs that command, in a terminal; the hook refuses it to you. Name every file allowed this way in your summary.',
     ],
   });
   files[`skills/${name}/SKILL.md`] = render(tpl('team/SKILL.md.tpl'), view);
   files[`skills/${name}/scripts/run.mjs`] = tpl('shared/run/run.mjs');
   files[`skills/${name}/scripts/verify.mjs`] = tpl('shared/run/verify.mjs');
+  const commit = coord.commitAfter ? { commit: { after: coord.commitAfter, protectedBranches, ...(coord.branchPattern ? { branchPattern: coord.branchPattern, branchHint: coord.branchHint || coord.branchPattern } : {}) } } : {};
   files[`skills/${name}/scripts/run-config.json`] = stable({
     pack: name, hooks: true, solo: solo.ok, minHostVersion: MIN_HOST_VERSION, stages: coord.stages, handoffs, gates,
     forbiddenPaths: r.policy?.forbiddenPaths || [],
@@ -338,9 +339,8 @@ function teamFiles(spec, catalog, view, files) {
     ...(levels ? { models: { cap: coord.modelCap || 'fable', floor: coord.modelFloor || 'haiku' } } : {}),
     maxRetries: coord.maxRetries, maxFixCycles: coord.maxFixCycles,
     ...(coord.ignoredPaths ? { ignoredPaths: coord.ignoredPaths } : {}),
-    ...(coord.commitAfter ? { commits: true } : {}), ...(own ? { roleHandoffs: true } : {}), ...(limit ? { replyLimit: limit } : {}),
+    ...(coord.commitAfter ? { commits: true, ...commit, secretPaths: patternTable().secretPaths || [] } : {}), ...(own ? { roleHandoffs: true } : {}), ...(limit ? { replyLimit: limit } : {}),
   });
-  const commit = coord.commitAfter ? { commit: { after: coord.commitAfter, protectedBranches, ...(coord.branchPattern ? { branchPattern: coord.branchPattern, branchHint: coord.branchHint || coord.branchPattern } : {}) } } : {};
 
   for (const role of spec.roles) {
     const mine = coord.stages.filter((s) => s.role === role.id && s.writes);

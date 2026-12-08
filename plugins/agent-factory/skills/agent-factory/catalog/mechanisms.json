@@ -209,6 +209,15 @@
       "proof": "content-filter"
     },
     {
+      "id": "commit-secret-scan",
+      "full": "scripted",
+      "skill": "scripted",
+      "what": "Before it commits, the run script reads the commit message and the added lines of the staged change for secret patterns, and refuses and unstages on a match.",
+      "needsRun": true,
+      "needsCommitGate": true,
+      "proof": "commit-secret-scan"
+    },
+    {
       "id": "output-caps",
       "full": "scripted",
       "skill": "scripted",

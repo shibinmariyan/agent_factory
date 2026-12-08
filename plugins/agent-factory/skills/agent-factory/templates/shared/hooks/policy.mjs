@@ -41,7 +41,8 @@ const CLAUDE_DIR = /(^|\/)\.claude(\/|$)/;
 // During a run the main session's shell is a short list (D67): reading, and the git commands the stages name. The run script is checked apart.
 const MAIN_SHELL = /^(cat|head|tail|grep|egrep|fgrep|rg|wc|ls|stat|file|diff|cmp|pwd|cd|which|command -v|node (--version|-v)|git (status|diff|log|show|blame|rev-parse|ls-files|add|commit|worktree list|config (--get|--list|-l)|branch --show-current|branch -m \S+|switch -c \S+|checkout -b \S+))(\s|$)/;
 const REDIRECT = /(^|[^0-9&])>(?!&)|[0-9]>(?!&[0-9]|\s*\/dev\/null)|<\(|\btee\b/;
-const MAIN_EDIT = 'During a run the main session changes no file with a file tool, except `plan.md` and `decisions.md` in the run folder. A change to a project file goes to the role that owns it.';
+const MAIN_EDIT = 'During a run the main session changes no file with a file tool, except `plan.md`, `decisions.md`, `commit-msg.md` and the notes the run script reads (`notes/skip.md`, `notes/flag-<stage>.md`) in the run folder. A change to a project file goes to the role that owns it.';
+const STAGES = /(^|[\s;&|(])git(\s+(-[Cc]\s+\S+|--?[A-Za-z][\w-]*(=\S+)?))*\s+(add|stage)(\s|$)/;
 const COMMITS = /(^|[\s;&|(])git(\s+(-[Cc]\s+\S+|--?[A-Za-z][\w-]*(=\S+)?))*\s+(commit|merge|cherry-pick|revert|am)(\s|$)/;
 
 /** Decides one call. Pure: no file access. `run` is the active run id or null. `state` is the run's record and the current branch, read by the caller when the pack limits commits. Returns { decision, reason, categories, caller } or null to pass. */
@@ -120,7 +121,7 @@ export function decide(policy, input, projectDir, run, real = (p) => p, state = 
       }
       if (policy.handoffs && /\/(inbox|handoffs)\//.test(inside)) return deny('A stage\'s handoff is written by its role into the inbox and copied by the run script, never by the orchestrator. If it is missing or wrong, begin the stage again.');
       if (/\/(approvals|receipts|log|snapshots)\/|\/run\.json$|\/ACTIVE$/.test(inside)) return deny('Approvals, receipts, snapshots and the log are written only by the pack\'s scripts.');
-      if (run && !(new RegExp(`^/${run}/(plan|decisions)\\.md$`).test(inside) || (!policy.handoffs && new RegExp(`^/${run}/handoffs/[A-Za-z0-9-]+\\.json$`).test(inside)))) return deny(MAIN_EDIT);
+      if (run && !(new RegExp(`^/${run}/(plan\\.md|decisions\\.md|commit-msg\\.md|notes/(skip|flag-[A-Za-z0-9-]+)\\.md)$`).test(inside) || (!policy.handoffs && new RegExp(`^/${run}/handoffs/[A-Za-z0-9-]+\\.json$`).test(inside)))) return deny(MAIN_EDIT);
     } else if (who.writePaths && !who.writePaths.some((g) => globToRegExp(g).test(r))) {
       return deny(`${r} is outside this role's write paths (${who.writePaths.join(', ') || 'none: the role is read-only'}).`);
     }
@@ -145,6 +146,8 @@ export function decide(policy, input, projectDir, run, real = (p) => p, state = 
       if (CLAUDE_FILE.test(n) && (!READS_ONLY.test(n) || />/.test(seg))) return deny('`CLAUDE.md` and `CLAUDE.local.md` are the user\'s. No member of the team changes, moves or deletes them.');
     }
     if (policy.commit && GIT_SETS.test(plain)) return deny('Git settings and the commit identity are the user\'s. Do not set or pass them. If a commit fails because no identity is set, stop and tell the user.');
+    // During a run the commit is the run script's: it stages what the receipts list and nothing else. Outside a run the rule below still holds for a role.
+    if (policy.commit && caller === 'orchestrator' && run && (COMMITS.test(plain) || STAGES.test(plain))) return deny(`During a run, commit only through the run script: write the message to \`commit-msg.md\` in the run folder, then run \`node <the script's full path>/run.mjs commit\` with no arguments. It stages the files this run changed and refuses until stage "${policy.commit.after}" has passed.`);
     if (policy.commit && COMMITS.test(plain)) {
       const st = state?.stages?.[policy.commit.after];
       if (!(st && st.status === 'done' && st.verdict === 'pass')) return deny(`No commit until stage "${policy.commit.after}" of a run has passed. Finish that stage first.`);

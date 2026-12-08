@@ -498,10 +498,11 @@ test('T-hook: git settings and identities are never set, and a commit needs a br
   const sh = (command, branch = 'feature/MT-1-health') => decide(c, { tool_name: 'Bash', tool_input: { command } }, P, 'r1', (x) => x, { stages: { review: { status: 'done', verdict: 'pass' } }, branch });
   for (const cmd of ['git config user.name Test', 'git config --global user.email a@b.invalid', 'git -c user.name=Test commit -m x', 'GIT_AUTHOR_NAME=Test git commit -m x', 'git -C sub config core.hooksPath x', 'git config --get user.name; git config user.name x'])
     assert.match(sh(cmd).reason, /Git settings and the commit identity are the user's/, cmd);
-  for (const cmd of ['git config --get user.name', 'git config --list', 'git status', 'git commit -m "explain the config"']) assert.notEqual(sh(cmd)?.decision, 'deny', cmd);
-  assert.match(sh('git commit -m x', 'MT-1').reason, /No commit on "MT-1": a task branch here is named `feature\/<ticket>-<name>`/);
-  assert.match(sh('git commit -m x', 'main').reason, /No commit on "main"/);
-  assert.notEqual(sh('git commit -m x', 'bugfix/MT-9-total')?.decision, 'deny');
+  for (const cmd of ['git config --get user.name', 'git config --list', 'git status']) assert.notEqual(sh(cmd)?.decision, 'deny', cmd);
+  // During a run the orchestrator does not commit itself, whatever the branch: the run script does, and applies the branch rule (regression suite).
+  for (const branch of ['MT-1', 'main', 'feature/MT-1-health']) assert.match(sh('git commit -m "explain the config"', branch).reason, /commit only through the run script/);
+  // A role is refused by its action levels; the branch rule stays behind that as a second layer.
+  assert.equal(decide(c, { tool_name: 'Bash', agent_type: 'doc-pair:writer', tool_input: { command: 'git commit -m x' } }, P, 'r1', (x) => x, { stages: { review: { status: 'done', verdict: 'pass' } }, branch: 'main' }).decision, 'deny');
   // A pack without the commit rule is not touched by either check.
   assert.doesNotMatch(String(decide(policy, { tool_name: 'Bash', tool_input: { command: 'git config user.name x' } }, P, 'r1')?.reason), /commit identity/);
 });
