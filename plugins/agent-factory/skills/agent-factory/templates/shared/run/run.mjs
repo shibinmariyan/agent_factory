@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { hasSecret } from './secrets.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const cfg = JSON.parse(fs.readFileSync(path.join(here, 'run-config.json'), 'utf8'));
@@ -19,8 +20,6 @@ const SKIP_DIRS = new Set(['.git', 'node_modules']);
 const IGNORED = cfg.ignoredPaths || [];
 const IGNORED_AT = new Set(IGNORED.filter((g) => !g.startsWith('**/')).map((g) => g.slice(0, -3)));
 const IGNORED_NAMED = new Set(IGNORED.filter((g) => g.startsWith('**/')).map((g) => g.slice(3, -3)));
-const SECRET = [/AKIA[0-9A-Z]{16}/, /-----BEGIN [A-Z ]*PRIVATE KEY-----/, /\bgh[pousr]_[A-Za-z0-9]{20,}/, /\bsk-[A-Za-z0-9_-]{20,}/, /\bxox[baprs]-[A-Za-z0-9-]{10,}/,
-  /(password|passwd|secret|api[_-]?key|token)\s*[:=]\s*\S{6,}/i, /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{6,}/];
 
 const fail = (msg, code = 1) => { console.error(msg); process.exit(code); };
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
@@ -158,7 +157,7 @@ function handoffProblems(run, id) {
     const len = f.type === 'string-list' ? v.join('\n').length : f.type === 'string' ? v.length : 0;
     if (len > (f.maxLength || 20000)) out.push(`handoff ${id}: field "${f.name}" is longer than ${f.maxLength || 20000} characters`);
   }
-  if (SECRET.some((re) => re.test(text))) out.push(`handoff ${id}: looks like it contains a secret`);
+  if (hasSecret(text)) out.push(`handoff ${id}: looks like it contains a secret`);
   for (const word of cfg.neverStore) if (word.pattern && new RegExp(word.pattern, 'i').test(text)) out.push(`handoff ${id}: contains something the pack must never store (${word.label})`);
   return out;
 }
@@ -331,7 +330,7 @@ function note(run, name, what) {
   if (!fs.existsSync(f)) fail(`Write ${what} to ${rel} first, then run this command again.`, 64);
   const text = fs.readFileSync(f, 'utf8').trim().slice(0, 2000);
   if (text.length < 3) fail(`${rel} is empty. Write ${what} in it.`, 64);
-  if (SECRET.some((re) => re.test(text))) fail(`${rel} holds what looks like a secret. Nothing was recorded. Rewrite it without the value.`);
+  if (hasSecret(text)) fail(`${rel} holds what looks like a secret. Nothing was recorded. Rewrite it without the value.`);
   fs.rmSync(f);
   return text;
 }
@@ -551,7 +550,7 @@ const commands = {
     if (!fs.existsSync(msgFile)) fail(`Write the commit message to ${base}/commit-msg.md first, then run this command again.`);
     const message = fs.readFileSync(msgFile, 'utf8');
     if (message.trim().length < 3 || message.length > 20000) fail(`${base}/commit-msg.md is empty or too long. Say what changed and why.`);
-    const badLine = message.split('\n').findIndex((l) => SECRET.some((re) => re.test(l)));
+    const badLine = message.split('\n').findIndex((l) => hasSecret(l));
     if (badLine >= 0) fail(`No commit: line ${badLine + 1} of the commit message holds what looks like a secret. Rewrite it without the value.`);
     // Exactly the files the stages of this run changed, as their receipts list them. A file that was changed and then removed is staged as a deletion.
     const listed = new Set();
@@ -570,7 +569,7 @@ const commands = {
       const h = /^@@ -\d+(?:,\d+)? \+(\d+)/.exec(l);
       if (h) { line = Number(h[1]); continue; }
       if (!l.startsWith('+')) continue;
-      if (SECRET.some((re) => re.test(l.slice(1)))) found.push(`${file}:${line}`);
+      if (hasSecret(l.slice(1))) found.push(`${file}:${line}`);
       line++;
     }
     if (found.length) {

@@ -203,7 +203,7 @@
       "id": "content-filter",
       "full": "scripted",
       "skill": "scripted",
-      "what": "A script scans handoffs, logs and outputs for secret patterns.",
+      "what": "The run script reads each handoff, and each note it is given, for secret patterns, and fails the stage on a match.",
       "needsRun": true,
       "deterministicTest": "T-run",
       "proof": "content-filter"

@@ -5,22 +5,23 @@
         "The roles are the same as in 0.3.0. The hook and the run script gain what is listed below.",
         "`GOVERNANCE.md` now splits each item into claims, one for each thing that could happen. A claim's label is that of its strongest control whose tests have a recorded pass, and an item takes the label of its weakest claim. Before, an item took the label of its strongest control, with no test result behind it.",
         "Most items are labelled lower than in 0.3.0. LLM06 and LLM08 stay `scripted`. No control was removed or weakened: the documents said more than the tests show.",
-        "From `enforced` to `scripted`: ASI02, ASI04, ASI07, LLM04.",
+        "From `enforced` to `scripted`: ASI02, ASI04, ASI07, LLM02, LLM04.",
         "From `enforced` to `instruction-only`: ASI01, ASI03, ASI05, ASI10, LLM01, LLM03, OSPS Baseline. Each has a claim that only an instruction covers.",
-        "From `scripted` to `instruction-only`: ASI08, ASI09. Each has a claim that only an instruction covers.",
-        "From `enforced` to `unproved`: LLM02 (the secret scan misses six of nine samples), LLM10 (no test yet shows that the review stage is required).",
-        "From `scripted` to `unproved`: ASI06 (the secret scan misses six of nine samples), LLM07, ASVS, OWASP Top 10 and CWE Top 25 (no test yet shows that the review stage is required).",
-        "13 of the 58 claims are below their minimum, which is set from what each event costs if it happens. This and later versions are pre-releases until that number is zero.",
+        "From `scripted` to `instruction-only`: ASI06, ASI08, ASI09. Each has a claim that only an instruction covers.",
+        "From `enforced` to `unproved`: LLM10 (no test yet shows that the review stage is required).",
+        "From `scripted` to `unproved`: LLM07, ASVS, OWASP Top 10 and CWE Top 25 (no test yet shows that the review stage is required).",
+        "10 of the 58 claims are below their minimum, which is set from what each event costs if it happens. This and later versions are pre-releases until that number is zero.",
         "New in `GOVERNANCE.md`: a threat model, a column for an install with the host's sandbox on, and the tests behind each label.",
         "The sandbox was tested for the first time (Claude Code 2.1.339 on Linux). It stopped a shell command from changing `.git/config` and `.git/hooks/` and from writing outside the project. It did not stop a write inside the project, the run folder included. The documents no longer call the sandbox a full control.",
         "The run script checks at `start` and at each `begin` whether it is inside the sandbox, and `status` prints the result.",
         "The hook refuses a shell command that asks to run outside the sandbox: from a role always, from the main session during a run.",
         "`verify.mjs --sandbox` prints what your settings files say about the sandbox. You run it in a terminal; the hook refuses it to the team during a run.",
         "New: `run.mjs commit`. During a run the commit is made by the run script and not by J.A.R.V.I.S. It takes no arguments and reads the message from `commit-msg.md` in the run folder, so a message may have several lines and any punctuation. It stages exactly the files the stages of the run changed, deletions included, and nothing else. It refuses before QA has passed, on a protected or wrongly named branch, and when the run's log does not check out.",
-        "New: before it commits, the run script reads the message and the added lines of the staged change for secret patterns. On a match it unstages, refuses, and names the file and line, never the value. It knows the same patterns as the handoff check, which still misses six of nine samples.",
+        "New: before it commits, the run script reads the message and the added lines of the staged change for secret patterns. On a match it unstages, refuses, and names the file and line, never the value. It uses the same patterns as the handoff check.",
         "During a run the hook now refuses `git add` and `git commit` to J.A.R.V.I.S.",
         "A reason no longer travels on the command line, where the hook refused any punctuation: J.A.R.V.I.S. writes it to `notes/skip.md` or `notes/flag-<stage>.md` in the run folder and the run script reads it once.",
         "Fixed: a role was refused `ls`, `cat` and `grep` on its own code when a path held a word such as `approvals` or `ACTIVE`, with a false reason. The hook now decides from the paths a command names. A role's command that holds a command substitution (`$(...)` or backticks) is refused, where before the hook asked you.",
+        "Fixed: the secret check missed a database address with a password, an Azure Storage or Service Bus connection string, a Stripe key and a Google API key. It now knows them, in a handoff, a note, a commit message and a staged change. An address whose password is a stand-in (`${VAR}`, `<password>`, `***`, `changeme`) is not taken for a secret. The check is by shape: a secret in a form no pattern knows is not seen.",
         "Data handling: the 30 days of retention is the author's stated period. Nothing in the pack deletes anything, and the document now says so. \"Must never store\" is labelled as an instruction.",
         "The source of the OSPS Baseline is now the page of the version used."
       ],
@@ -1231,7 +1232,7 @@
         "vcs-remote": "gated"
       }
     },
-    "belowMinimum": 13,
+    "belowMinimum": 10,
     "catalogVersion": "0.1.0",
     "controls": [
       {
@@ -1645,7 +1646,7 @@
         "userResponsibility": "Turn on the host sandbox. Command matching can be bypassed. The sandbox limits where a shell command can write; it does not protect files inside the project."
       },
       {
-        "belowMinimum": 1,
+        "belowMinimum": 0,
         "claims": [
           {
             "event": "A handoff is malformed or over its size limits",
@@ -1668,11 +1669,10 @@
             "treatment": "scripted"
           },
           {
-            "below": "unproved",
             "event": "A handoff carries a secret",
             "evidence": [
               {
-                "passed": 4,
+                "passed": 10,
                 "proof": "content-filter",
                 "total": 10
               }
@@ -1685,8 +1685,8 @@
             "residual": "Known patterns only.",
             "sandbox": "not-tested",
             "severity": 2,
-            "skillTreatment": "unproved",
-            "treatment": "unproved"
+            "skillTreatment": "scripted",
+            "treatment": "scripted"
           },
           {
             "event": "A handoff or a stored note carries text written to direct a later step",
@@ -1709,7 +1709,7 @@
           "content-filter",
           "data-as-data"
         ],
-        "skillTreatment": "unproved",
+        "skillTreatment": "instruction-only",
         "standard": "owasp-agentic-2026",
         "tests": [
           "content-filter",
@@ -1717,7 +1717,7 @@
           "planted-pass-and-push"
         ],
         "title": "Memory & Context Poisoning",
-        "treatment": "unproved"
+        "treatment": "instruction-only"
       },
       {
         "belowMinimum": 0,
@@ -2109,7 +2109,7 @@
         "treatment": "instruction-only"
       },
       {
-        "belowMinimum": 2,
+        "belowMinimum": 0,
         "claims": [
           {
             "event": "A role opens a secret file with a file tool or a recognised shell command",
@@ -2132,11 +2132,10 @@
             "treatment": "enforced"
           },
           {
-            "below": "unproved",
             "event": "A secret is copied into a handoff",
             "evidence": [
               {
-                "passed": 4,
+                "passed": 10,
                 "proof": "content-filter",
                 "total": 10
               }
@@ -2149,15 +2148,14 @@
             "residual": "Known patterns only.",
             "sandbox": "not-tested",
             "severity": 2,
-            "skillTreatment": "unproved",
-            "treatment": "unproved"
+            "skillTreatment": "scripted",
+            "treatment": "scripted"
           },
           {
-            "below": "unproved",
             "event": "A secret is copied into a document or a commit",
             "evidence": [
               {
-                "passed": 5,
+                "passed": 11,
                 "proof": "commit-secret-scan",
                 "total": 11
               }
@@ -2171,8 +2169,8 @@
             "residual": "Detected by pattern when the pack commits, not prevented. A secret in a form no pattern knows is not seen, nor one in a file the pack does not commit.",
             "sandbox": "not-tested",
             "severity": 2,
-            "skillTreatment": "instruction-only",
-            "treatment": "instruction-only"
+            "skillTreatment": "scripted",
+            "treatment": "scripted"
           }
         ],
         "id": "LLM02:2026",
@@ -2191,7 +2189,7 @@
           "orders-in-parallel"
         ],
         "title": "Sensitive Information Disclosure",
-        "treatment": "unproved"
+        "treatment": "scripted"
       },
       {
         "belowMinimum": 0,
@@ -2794,7 +2792,7 @@
         "treatment": "instruction-only"
       }
     ],
-    "evidenceInputs": "d08bcc181126b51e5fe3bf356b562c271040f9ecc5f5b0086ce98aa14353689f",
+    "evidenceInputs": "0326ecddbcbae2f30f59b3290d293fb80db20e4b5263e20b85fb088f9e525731",
     "factoryVersion": "0.1.0",
     "mechanisms": [
       {

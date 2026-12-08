@@ -682,3 +682,15 @@ test('F4 hasSubstitution: found outside single quotes only', () => {
   for (const c of ['a $(b)', 'a `b`', '"x $(b)"', 'diff <(a) <(b)']) assert.equal(hasSubstitution(c), true, c);
   for (const c of ["grep '$(' f", 'echo $HOME ${X}', "echo 'a `b`'", 'ls a > b']) assert.equal(hasSubstitution(c), false, c);
 });
+
+// F5: the secret patterns, in one module.
+const { hasSecret } = await import(path.join(F, 'templates', 'shared', 'run', 'secrets.mjs'));
+test('F5 an address with a stand-in for its password is not a secret, and one with a real password beside it still is', () => {
+  for (const text of ['postgres://user:${DB_PASSWORD}@db/app', 'postgres://user:$DB_PASSWORD@db/app', 'mysql://root:<password>@host/db', 'redis://default:***@cache:6379', 'amqp://guest:xxxx@mq', 'postgres://app:changeme@db/app', 'postgres://app:PASSWORD@db/app', 'postgres://app:{{ db_password }}@db/app'.replace(/ /g, ''), 'smtp://mailer:%SMTP_PASS%@mail'])
+    assert.equal(hasSecret(text), false, text);
+  for (const text of ['postgres://user:${DB_PASSWORD}@db/app and postgres://user:Tr0ub4dor3@db/app', 'https://deploy:9f8e7d6c5b4a@git.example.com/repo.git', 'postgres://app:changeme1@db/app'])
+    assert.equal(hasSecret(text), true, text);
+});
+test('F5 text with no secret shape is left alone', () => {
+  for (const text of ['', 'https://example.com/a?b=c', 'see user@example.com', 'ssh://git@github.com/org/repo.git', 'sk_test', 'AccountKey=short', 'the secret is kept in the vault']) assert.equal(hasSecret(text), false, text);
+});
