@@ -14,8 +14,9 @@ const { loadCatalog } = await lib('catalog.mjs');
 const { resolve } = await lib('resolve.mjs');
 const { generate, writePack } = await lib('generate.mjs');
 
-// The spec is a copy of the team's spec. Set AF_REGRESSION_SPEC to test another copy of it.
-const SPEC = process.env.AF_REGRESSION_SPEC || path.join(HERE, 'fixtures', 'enterprise-team.spec.json');
+// The team's spec, kept in this repository. Set AF_REGRESSION_SPEC to test another copy of it.
+const NAME_DIR = 'enterprise-software-engineering-team';
+const SPEC = process.env.AF_REGRESSION_SPEC || path.join(ROOT, 'packs', NAME_DIR, 'spec.json');
 
 export const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'af-regression-')));
 process.on('exit', () => fs.rmSync(TMP, { recursive: true, force: true }));
