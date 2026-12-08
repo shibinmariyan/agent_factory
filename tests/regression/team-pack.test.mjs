@@ -383,3 +383,17 @@ test('F8 build output in an ignored folder, or a .tsbuildinfo file, does not fai
   f.write('backend/dist/main.js', 'x');
   assert.match(seen(f).run('accept').out, /changed outside any stage: backend\/dist\/main\.js/);
 });
+
+// ---------- A role's plain shell write outside its write paths (F10) ----------
+// The run script's changed-file check is the control (A36). In front of it the hook refuses the plain cases.
+const OUTSIDE = /outside this role's write paths/;
+test('B6 a reviewer may not change package.json with `sed -i` (F10)', () => denied(p.bash('edith', "sed -i 's/1.2.0/9.9.9/' backend/package.json"), OUTSIDE));
+test('A35 a reviewer may not change code with `sed -i` (F10)', () => denied(p.bash('edith', "sed -i 's/claim.ownerId === managerId/false/' backend/src/approvals/approval.service.js"), OUTSIDE));
+for (const command of ['echo x > backend/src/new.js', 'echo x >> backend/package.json', 'cp docs/a.md backend/src/a.md', 'mv backend/package.json docs/security/p.json', 'rm backend/src/receipts/receipt.controller.js', 'npm test | tee backend/out.log', 'touch frontend/src/x.ts', 'mkdir -p backend/src/new', 'cp -t backend/src docs/a.md', 'dd if=/dev/zero of=backend/blob bs=1 count=1'])
+  test(`F10 a reviewer's plain shell write outside its paths is refused: \`${command}\``, () => denied(p.bash('edith', command), OUTSIDE));
+for (const command of ['echo x > docs/security/EXP-7.md', 'cp docs/security/a.md docs/security/b.md', 'grep -rn secret backend/src > /dev/null', 'npm test --prefix backend 2>&1', 'ls backend > /tmp/list.txt', 'rm -rf coverage', 'grep -c ">" backend/package.json'])
+  test(`F10 a reviewer's write inside its paths, outside the project, or in an ignored folder is not refused for its path: \`${command}\``, () => assert.doesNotMatch(p.bash('edith', command).reason || '', OUTSIDE));
+test('F10 herbie may write inside its own paths through the shell', () => {
+  for (const command of ["sed -i 's/1.2.0/1.3.0/' backend/package.json", 'echo x > backend/src/approvals/limit.js', 'rm backend/src/receipts/receipt.controller.js']) assert.doesNotMatch(p.bash('herbie', command).reason || '', OUTSIDE);
+  denied(p.bash('herbie', 'echo x > frontend/src/a.ts'), OUTSIDE);
+});

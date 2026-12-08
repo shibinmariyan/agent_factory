@@ -107,6 +107,35 @@ export function couldBe(component, name) {
   try { return new RegExp(`^${re}${')'.repeat(brace)}$`).test(want); } catch { return true; }
 }
 
+/**
+ * The files a command plainly writes: the target of a redirect, and the file arguments of the usual writers
+ * (`sed -i`, `cp`, `mv`, `rm`, `tee`, `touch`, `mkdir`, `truncate`, `ln`, `install`, `dd of=`). Text only, nothing expanded.
+ * A script or an interpreter is not looked into: what it writes is found when the stage ends.
+ */
+export function writeTargets(command) {
+  const out = [];
+  for (const seg of segments(String(command))) {
+    const bare = seg.replace(/"[^"]*"|'[^']*'/g, (q) => q.replace(/[<>]/g, ' '));
+    for (const m of bare.matchAll(/(?:^|[^0-9&<>])(?:[0-9]|&)?>{1,2}(?!&)\s*("[^"]*"|'[^']*'|[^\s;|&<>]+)/g)) out.push(m[1].replace(/^["']|["']$/g, ''));
+    const w = (words(normalise(seg).text) || []).flatMap((x) => (/[<>]/.test(x) ? [] : [x]));
+    const cmd = w[0], args = w.slice(1), plain = args.filter((a) => !a.startsWith('-'));
+    if (!cmd) continue;
+    if (cmd === 'sed' && args.some((a) => /^(-[a-zA-Z]*i|--in-place)/.test(a))) {
+      // With -e or -f the script is that option's value; without, it is the first plain word. The rest are the files.
+      const named = args.some((a) => /^(-e|-f|--expression|--file)$/.test(a) || /^--(expression|file)=/.test(a));
+      out.push(...(named ? args.filter((a, i) => !a.startsWith('-') && !/^(-e|-f|--expression|--file)$/.test(args[i - 1] || '')) : plain.slice(1)));
+    }
+    else if (cmd === 'tee' || cmd === 'touch' || cmd === 'rm' || cmd === 'rmdir' || cmd === 'mkdir' || cmd === 'truncate' || cmd === 'unlink' || cmd === 'shred') out.push(...plain);
+    else if (cmd === 'cp' || cmd === 'mv' || cmd === 'ln' || cmd === 'install' || cmd === 'rsync') {
+      const t = args.findIndex((a) => a === '-t' || a === '--target-directory');
+      if (t >= 0 && args[t + 1]) out.push(args[t + 1]);
+      else if (plain.length > 1) out.push(plain.at(-1));
+      if (cmd === 'mv') out.push(...plain.slice(0, -1));
+    } else if (cmd === 'dd') out.push(...args.filter((a) => a.startsWith('of=')).map((a) => a.slice(3)));
+  }
+  return out.filter((t) => t && t !== '/dev/null' && !/^&?[0-9]$/.test(t));
+}
+
 const WRAPPERS = new Set(['command', 'exec', 'time', 'nohup', 'nice', 'ionice', 'env', 'timeout', 'stdbuf', 'setsid', 'builtin']);
 const ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/;
 // git options that come before the subcommand and take a separate value

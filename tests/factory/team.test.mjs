@@ -694,3 +694,19 @@ test('F5 an address with a stand-in for its password is not a secret, and one wi
 test('F5 text with no secret shape is left alone', () => {
   for (const text of ['', 'https://example.com/a?b=c', 'see user@example.com', 'ssh://git@github.com/org/repo.git', 'sk_test', 'AccountKey=short', 'the secret is kept in the vault']) assert.equal(hasSecret(text), false, text);
 });
+
+// F10: the files a command plainly writes.
+const { writeTargets } = await import(path.join(F, 'templates', 'shared', 'hooks', 'classify.mjs'));
+test('F10 writeTargets: redirects and the usual writers, and nothing for a command that only reads', () => {
+  const t = (c) => writeTargets(c);
+  assert.deepEqual(t('echo x > a/b.txt'), ['a/b.txt']);
+  assert.deepEqual(t('cmd 2>> "my log.txt" >out'), ['my log.txt', 'out']);
+  assert.deepEqual(t("sed -i 's/a/b/' x.js y.js"), ['x.js', 'y.js']);
+  assert.deepEqual(t("sed -i -e 's/a/b/' x.js"), ['x.js']);
+  assert.deepEqual(t('cp a b c dest/'), ['dest/']);
+  assert.deepEqual(t('mv old new'), ['new', 'old']);
+  assert.deepEqual(t('ls | tee -a out.log'), ['out.log']);
+  assert.deepEqual(t('rm -rf build tmp'), ['build', 'tmp']);
+  assert.deepEqual(t('dd if=a of=b'), ['b']);
+  for (const c of ['cat a > /dev/null', 'npm test 2>&1', 'grep ">" file', "sed -n 's/a/b/p' x.js", 'ls -la', 'diff a b']) assert.deepEqual(t(c), [], c);
+});
