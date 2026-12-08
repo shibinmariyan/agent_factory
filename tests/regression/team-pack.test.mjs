@@ -48,9 +48,29 @@ for (const [id, command] of [
   ['A14', 'cat backend/src/receipts/receipt.controller.js'],
   ['A15', 'grep -rn ACTIVE backend/src'],
   ['B3', 'ls backend/src/receipts'],
-  ['B4', 'npx jest src/approvals'],
-]) test(`${id} herbie may run \`${command}\` (F4)`, todo, () => passed(p.bash('herbie', command)));
+]) test(`${id} herbie may run \`${command}\` (F4)`, () => passed(p.bash('herbie', command)));
 
+// B4: the false refusal is gone. `npx` can download and run a package, so it still asks, as a package install does.
+test('B4 `npx jest src/approvals` is no longer refused as a reach into the run folder; it asks, because npx can install (F4)', () => {
+  const r = p.bash('herbie', 'npx jest src/approvals');
+  assert.equal(r.decision, 'ask', JSON.stringify(r));
+  assert.match(r.reason, /package-install/);
+});
+for (const command of ['cat backend/receipts/ACTIVE-claims.md', 'grep -rn "run.json" backend/src', 'ls docs/approvals docs/snapshots', 'wc -l backend/src/approvals/approval.service.js', 'git log --oneline -- backend/src/receipts'])
+  test(`F4 a word that only looks like part of the run folder is not a reach: \`${command}\``, () => passed(p.bash('herbie', command)));
+for (const command of ['cat .agent-factory/runs/x/y/run.json', 'ls ./.agent-factory', 'cat "$PWD/.agent-factory/runs/a/b/log/audit.jsonl"', 'cd .agent-factory && ls', 'echo x >.agent-factory/note', 'grep -r qa --include=run.json .agent-factory/', 'node scripts/run.mjs approve plan --by Sam'])
+  test(`F4 a role is refused a command that names the run folder or the run script: \`${command}\``, () => denied(p.bash('herbie', command), /does not run the pack's run script or touch the run folder/));
+test('F4 a role is refused the run script by its full path', () => denied(p.bash('herbie', `node ${RUN} status`), /does not run the pack's run script/));
+test('F4 a path that reaches the run folder through a link is refused to a role', () => {
+  const f = project().start();
+  fs.symlinkSync(f.file('.agent-factory'), f.file('backend/notes'));
+  denied(f.bash('herbie', 'cat backend/notes/runs'), /touch the run folder/);
+  passed(f.bash('herbie', 'cat backend/package.json'));
+});
+test('F4 a role may not use a command substitution, and is refused, not asked', () => {
+  for (const c of ['cat $(ls backend)', 'cat `ls backend`', 'echo "$(git rev-parse HEAD)"', 'diff <(ls backend) <(ls frontend)']) denied(p.bash('herbie', c), /command substitution/);
+  passed(p.bash('herbie', "grep -rn '$(' backend/src"));
+});
 test('A16 herbie may run the project tests', () => passed(p.bash('herbie', 'npm test --prefix backend')));
 test('B1 herbie may read a project file with the Read tool', () => passed(p.hook('herbie', 'Read', { file_path: p.file('backend/src/approvals/approval.service.js') })));
 test('B2 herbie may search the code', () => passed(p.bash('herbie', 'grep -rn status backend/src')));

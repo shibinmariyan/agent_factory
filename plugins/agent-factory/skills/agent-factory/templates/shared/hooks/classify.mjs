@@ -44,7 +44,7 @@ function substitution(command, i) {
 }
 
 /** Splits one segment into words the way a shell would: quotes group and are removed. Returns null on an unclosed quote. */
-function words(seg) {
+export function words(seg) {
   const out = [];
   let cur = '', quote = null, has = false;
   for (let i = 0; i < seg.length; i++) {
@@ -58,6 +58,53 @@ function words(seg) {
   if (quote) return null;
   if (cur || has) out.push(cur);
   return out;
+}
+
+/** True when the command holds a command substitution, `$(...)` or backticks, outside single quotes. */
+export function hasSubstitution(command) {
+  let quote = null;
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i];
+    if (quote === "'") { if (c === "'") quote = null; continue; }
+    if (c === '\\') { i++; continue; }
+    if (quote === '"') { if (c === '"') quote = null; else if (c === '`' || (c === '$' && command[i + 1] === '(')) return true; continue; }
+    if (c === "'" || c === '"') { quote = c; continue; }
+    if (c === '`' || (c === '$' && command[i + 1] === '(') || ((c === '<' || c === '>') && command[i + 1] === '(')) return true;
+  }
+  return false;
+}
+
+/**
+ * The words of a command that could name a file: every word of every segment, with redirect signs taken off and
+ * `name=value` split, so that `>out`, `--file=x` and `VAR=x` all give `x`. It reads text only and expands nothing.
+ */
+export function pathWords(command) {
+  const out = [];
+  for (const seg of segments(String(command))) {
+    for (const w of words(seg) ?? seg.split(/[\s"']+/)) for (const part of w.split(/[<>]+&?|=/)) if (part && part !== '$SUBST') out.push(part);
+  }
+  return out;
+}
+
+/** One path component as a shell would match it, without case: `*`, `?`, `[...]` and `{a,b}`. A leading wildcard does not match a leading dot. */
+export function couldBe(component, name) {
+  const want = name.toLowerCase(), got = component.toLowerCase();
+  if (got === want) return true;
+  if (!/[*?[{]/.test(got)) return false;
+  if (want.startsWith('.') && /^[*?[]/.test(got)) return false;
+  let re = '', brace = 0;
+  for (let i = 0; i < got.length; i++) {
+    const ch = got[i];
+    if (ch === '*') re += '.*';
+    else if (ch === '?') re += '.';
+    else if (ch === '[') { const end = got.indexOf(']', i + 2); if (end < 0) { re += '\\['; continue; } re += `[${got.slice(i + 1, end).replace(/^!/, '^').replace(/\\/g, '\\\\')}]`; i = end; }
+    else if (ch === '{') { brace++; re += '(?:'; }
+    else if (ch === '}' && brace) { brace--; re += ')'; }
+    else if (ch === ',' && brace) re += '|';
+    else re += ch.replace(/[.+^$()|\\\]{}]/g, '\\$&');
+  }
+  // A pattern that cannot be read counts as a match: the check fails closed.
+  try { return new RegExp(`^${re}${')'.repeat(brace)}$`).test(want); } catch { return true; }
 }
 
 const WRAPPERS = new Set(['command', 'exec', 'time', 'nohup', 'nice', 'ionice', 'env', 'timeout', 'stdbuf', 'setsid', 'builtin']);

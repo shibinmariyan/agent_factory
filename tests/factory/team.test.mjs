@@ -663,3 +663,22 @@ test('hook: during a run the main session edits nothing but its own notes, and i
   // A role is not affected.
   assert.equal(sh('npm test'), 'pass');
 });
+
+// F4: the words of a command that could name a file, and one path part matched as a shell would.
+const { pathWords, couldBe, hasSubstitution } = await import(path.join(F, 'templates', 'shared', 'hooks', 'classify.mjs'));
+test('F4 pathWords: every word of every segment, with redirects and name=value split, and nothing expanded', () => {
+  assert.deepEqual(pathWords('cat a/b.txt'), ['cat', 'a/b.txt']);
+  assert.deepEqual(pathWords('echo x>out.txt 2>>err.log'), ['echo', 'x', 'out.txt', '2', 'err.log']);
+  assert.deepEqual(pathWords('FOO=a/b tool --file=c/d "e f/g"'), ['FOO', 'a/b', 'tool', '--file', 'c/d', 'e f/g']);
+  assert.deepEqual(pathWords('ls a && cat b | wc -l'), ['ls', 'a', 'cat', 'b', 'wc', '-l']);
+});
+test('F4 couldBe: a part matches by name, by wildcard, by class and by braces, without case, and a leading wildcard skips a leading dot', () => {
+  for (const part of ['.agent-factory', '.Agent-Factory', '.agent-fa*', '.agent-f?ctory', '.[a-b]gent-factory', '.agent-{factory,x}', '.*']) assert.equal(couldBe(part, '.agent-factory'), true, part);
+  for (const part of ['agent-factory', '*', '*factory', '?agent-factory', '[.]agent-factory', '.agent', 'approvals', '.agent-{x,y}', '.agent-factory2']) assert.equal(couldBe(part, '.agent-factory'), false, part);
+  assert.equal(couldBe('run.mj?', 'run.mjs'), true);
+  assert.equal(couldBe('rerun.mjs', 'run.mjs'), false);
+});
+test('F4 hasSubstitution: found outside single quotes only', () => {
+  for (const c of ['a $(b)', 'a `b`', '"x $(b)"', 'diff <(a) <(b)']) assert.equal(hasSubstitution(c), true, c);
+  for (const c of ["grep '$(' f", 'echo $HOME ${X}', "echo 'a `b`'", 'ls a > b']) assert.equal(hasSubstitution(c), false, c);
+});
