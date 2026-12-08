@@ -579,3 +579,48 @@ test('T-usage: the orchestrator is counted from the reply that loaded the pack, 
   fs.writeFileSync(path.join(dir, 'session-1.jsonl'), [main('m0', earlier, [{ type: 'text', text: 'x' }]), main('m2', new Date().toISOString(), [{ type: 'text', text: 'working' }])].map((l) => JSON.stringify(l)).join('\n'));
   assert.match(run('usage', '--records', dir).stdout, /orchestrator: in 10, out 20, .*counted from the run start/);
 });
+
+// D62: the run script refuses to end a stage whose role replied over the limit, and checks every handoff field's length.
+test('T-run: a reply over the limit is refused and leaves the stage running; a shorter one passes; no record is reported, not refused', () => {
+  const { out } = ownHandoffs();
+  const pack = tmp(), proj = repo(), recs = tmp(); writePack(pack, out);
+  const run = (...a) => spawnSync(process.execPath, [path.join(pack, 'skills/doc-pair/scripts/run.mjs'), ...a], { cwd: proj, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: proj, AGENT_FACTORY_RECORDS: recs } });
+  const dir = () => path.join(proj, '.agent-factory/runs/doc-pair', fs.readFileSync(path.join(proj, '.agent-factory/runs/doc-pair/ACTIVE'), 'utf8').trim());
+  const sub = path.join(recs, 'session-1', 'subagents'); fs.mkdirSync(sub, { recursive: true });
+  const said = (n, chars, role = 'doc-pair:writer') => {
+    fs.writeFileSync(path.join(sub, `agent-a${n}.meta.json`), JSON.stringify({ agentType: role }));
+    fs.writeFileSync(path.join(sub, `agent-a${n}.jsonl`), JSON.stringify(reply(`r${n}`, USE, [{ type: 'text', text: 'y'.repeat(chars) }])));
+  };
+  assert.equal(run('start').status, 0); assert.equal(run('begin', 'draft').status, 0);
+  fs.writeFileSync(path.join(dir(), 'inbox/draft.json'), JSON.stringify(DRAFT));
+  said(1, 2001);
+  const refused = run('end', 'draft');
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stderr, /not ended: the reply of writer was 2001 characters, and the limit is 2000\. The stage is still running/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir(), 'run.json'), 'utf8')).stages.draft.status, 'running');
+  assert.ok(!fs.existsSync(path.join(dir(), 'handoffs/draft.json')), 'a refused reply must not accept the handoff');
+  // Another role's long reply is not this stage's.
+  said(2, 9000, 'doc-pair:reviewer');
+  // The role is started again and replies within the limit: its later record is the one that counts.
+  said(3, 2000);
+  const ok = run('end', 'draft');
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(ok.stdout, /Reply: 2000 of 2000 characters\./);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir(), 'receipts/draft.json'), 'utf8')).reply, { chars: 2000 });
+  // With no record of the role the script says so and does not refuse: the format is the host's, not the pack's.
+  fs.rmSync(sub, { recursive: true });
+  assert.equal(run('begin', 'draft').status, 0);
+  fs.writeFileSync(path.join(dir(), 'inbox/draft.json'), JSON.stringify(DRAFT));
+  assert.match(run('end', 'draft').stdout, /Reply length not checked: /);
+});
+test('T-run: a handoff field over its declared length is refused when the handoff is accepted', () => {
+  const { out, cfg } = ownHandoffs();
+  const pack = tmp(), proj = repo(); writePack(pack, out);
+  const run = (...a) => spawnSync(process.execPath, [path.join(pack, 'skills/doc-pair/scripts/run.mjs'), ...a], { cwd: proj, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: proj, AGENT_FACTORY_RECORDS: tmp() } });
+  const dir = () => path.join(proj, '.agent-factory/runs/doc-pair', fs.readFileSync(path.join(proj, '.agent-factory/runs/doc-pair/ACTIVE'), 'utf8').trim());
+  const field = cfg.handoffs.draft.find((f) => f.type === 'string' || f.type === 'string-list');
+  const over = 'z'.repeat((field.maxLength || 20000) + 1);
+  assert.equal(run('start').status, 0); assert.equal(run('begin', 'draft').status, 0);
+  fs.writeFileSync(path.join(dir(), 'inbox/draft.json'), JSON.stringify({ ...DRAFT, [field.name]: field.type === 'string' ? over : [over] }));
+  assert.match(run('end', 'draft').stderr, new RegExp(`field "${field.name}" is longer than ${field.maxLength || 20000} characters`));
+});

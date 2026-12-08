@@ -272,6 +272,34 @@ function usageRows(run, dir) {
   return rows;
 }
 
+/** Where the host keeps this project's agent records. The test suite points it elsewhere. */
+const recordsDir = () => process.env.AGENT_FACTORY_RECORDS || path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects', path.resolve(project).replace(/[^A-Za-z0-9]/g, '-'));
+
+/**
+ * The length of the reply the stage's role last gave the orchestrator, read from the host's record of that role (D62).
+ * Returns { chars } or { unchecked: why }. The record format is not a documented interface, so a record that
+ * cannot be found or read is reported, never guessed at and never a reason to refuse.
+ */
+function lastReply(stage, began) {
+  const dir = recordsDir();
+  if (!fs.existsSync(dir)) return { unchecked: 'the host keeps no agent records where this script looks for them' };
+  let best = null;
+  try {
+    for (const name of fs.readdirSync(dir)) {
+      const sub = path.join(dir, name, 'subagents');
+      if (!fs.existsSync(sub) || !fs.statSync(sub).isDirectory()) continue;
+      for (const f of fs.readdirSync(sub).filter((n) => /^agent-.*\.jsonl$/.test(n))) {
+        const file = path.join(sub, f);
+        let role; try { role = String(readJson(file.replace(/\.jsonl$/, '.meta.json')).agentType || '').split(':').pop(); } catch { continue; }
+        if (role !== stage.role) continue;
+        const r = readRecord(file, began, Date.now());
+        if (r && (!best || r.first > best.first)) best = r;
+      }
+    }
+  } catch (e) { return { unchecked: `the host's records could not be read: ${e.message}` }; }
+  return best ? { chars: best.replyChars } : { unchecked: 'no record of this role falls inside this stage' };
+}
+
 /** One line of run state, so the orchestrator need not ask for it or remember it. */
 function stateLine(run) {
   const by = (f) => cfg.stages.filter(f).map((s) => s.id).join(', ') || 'none';
@@ -343,6 +371,9 @@ function endStage(stageId) {
   const run = current(), stage = stageOf(stageId);
   const st = run.state.stages[stage.id];
   if (st?.status !== 'running') fail(`Stage ${stage.id} is not running.`);
+  // The reply limit is checked first, and a reply over it leaves the stage running: the work is not redone, only the reply.
+  const said = cfg.replyLimit && !run.state.solo ? lastReply(stage, Date.parse((st.spans || []).at(-1)?.began ?? run.state.started)) : null;
+  if (said && said.chars > cfg.replyLimit) fail(`Stage ${stage.id} is not ended: the reply of ${stage.role} was ${said.chars} characters, and the limit is ${cfg.replyLimit}. The stage is still running and its files stay as they are. Start ${stage.role} again for this stage and ask for one thing only: its reply again, within the limit, changing no file. Then run \`end ${stage.id}\` again.`);
   const span = (st.spans || []).at(-1); if (span && !span.ended) span.ended = new Date().toISOString();
   const before = readJson(path.join(run.dir, 'snapshots', `${stage.id}.json`)), after = snapshot();
   writeJson(path.join(run.dir, 'snapshots', 'last.json'), after);
@@ -367,8 +398,9 @@ function endStage(stageId) {
     fail(`Stage ${stage.id} failed its checks:\n- ${problems.join('\n- ')}`);
   }
   st.status = 'done'; if (stage.verdict) st.verdict = verdict; run.state.logCount = Math.max(run.state.logCount || 0, logLines(run).length); save(run);
-  writeJson(path.join(run.dir, 'receipts', `${stage.id}.json`), { stage: stage.id, role: stage.role, changed, changedBefore: st.changedBefore || [], handoff: stage.writes ? artifactSha(run, `handoffs/${stage.writes}.json`) : null, retries: st.retries, fixCycles: st.fixCycles, ...(stage.verdict ? { verdict } : {}), ...(mates.length ? { ranWith: st.ranWith } : {}) });
+  writeJson(path.join(run.dir, 'receipts', `${stage.id}.json`), { stage: stage.id, role: stage.role, changed, changedBefore: st.changedBefore || [], handoff: stage.writes ? artifactSha(run, `handoffs/${stage.writes}.json`) : null, retries: st.retries, fixCycles: st.fixCycles, ...(said ? { reply: said } : {}), ...(stage.verdict ? { verdict } : {}), ...(mates.length ? { ranWith: st.ranWith } : {}) });
   console.log(`Stage ${stage.id} passed its checks. ${changed.length} file(s) changed.`);
+  if (said) console.log(said.unchecked ? `Reply length not checked: ${said.unchecked}.` : `Reply: ${said.chars} of ${cfg.replyLimit} characters.`);
   if (stage.verdict) console.log(verdict === 'pass' ? 'Verdict: pass.' : 'Verdict: fail. The stages after this one wait, and the run cannot be accepted, until it passes. Show the user the findings, begin again the stage of the role that did the work, then begin this stage again.');
   for (const s of cfg.stages) { const need = requiredAgain(run, s); if (need.length) console.log(`Stage ${s.id} was left out, but it is required now: ${need.slice(0, 20).join(', ')} changed.`); }
   if (stage.gateAfter) console.log(`Next: gate ${stage.gateAfter}. Show the user: ${cfg.gates[stage.gateAfter].shows}`);
@@ -526,7 +558,7 @@ const commands = {
       if (!pick || !/^[A-Za-z0-9-]+$/.test(pick) || !fs.existsSync(path.join(runsDir, pick, 'run.json'))) fail('No run was found to report on.');
       run = { id: pick, dir: path.join(runsDir, pick), state: readJson(path.join(runsDir, pick, 'run.json')) };
     } else run = current();
-    const dir = given ? path.resolve(given) : path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects', path.resolve(project).replace(/[^A-Za-z0-9]/g, '-'));
+    const dir = given ? path.resolve(given) : recordsDir();
     const out = { run: run.id, takenAt: new Date().toISOString(), rows: [], total: null };
     if (!fs.existsSync(dir)) out.unavailable = 'the host keeps no agent records where this script looks for them';
     else try { out.rows = usageRows(run, dir); } catch (e) { out.unavailable = `the host's records could not be read: ${e.message}`; }
