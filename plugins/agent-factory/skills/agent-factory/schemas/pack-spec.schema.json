@@ -503,13 +503,13 @@
           "$ref": "#/$defs/id"
         },
         "ignoredPaths": {
-          "description": "Folders that tools write to on their own, such as a code graph or test coverage, which the run script's changed-file check ignores. Either `<folder>/**` (one folder in the project) or `**/<name>/**` (every folder with that name). They must not overlap a role's write paths or a stage's triggers.",
+          "description": "Folders that tools write to on their own, such as a code graph or test coverage, which the run script's changed-file check ignores. Either `<folder>/**` (one folder in the project), `**/<name>/**` (every folder with that name), or `**/*.tsbuildinfo` or `**/*.pyc` (a build record beside the code). The folders must not overlap a role's write paths or a stage's triggers.",
           "type": "array",
           "minItems": 1,
-          "maxItems": 8,
+          "maxItems": 16,
           "items": {
             "type": "string",
-            "pattern": "^(\\*\\*/[A-Za-z0-9._-]+|[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*)/\\*\\*$",
+            "pattern": "^((\\*\\*/[A-Za-z0-9._-]+|[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*)/\\*\\*|\\*\\*/\\*\\.(tsbuildinfo|pyc))$",
             "maxLength": 120
           }
         },
