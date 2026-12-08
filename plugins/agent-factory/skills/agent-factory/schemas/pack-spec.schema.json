@@ -1164,7 +1164,8 @@
                     "skillTreatment",
                     "mechanisms",
                     "evidence",
-                    "residual"
+                    "residual",
+                    "sandbox"
                   ],
                   "properties": {
                     "id": {
@@ -1244,6 +1245,14 @@
                         "unproved",
                         "no mechanism"
                       ]
+                    },
+                    "sandbox": {
+                      "enum": [
+                        "enforced",
+                        "not-prevented",
+                        "not-tested"
+                      ],
+                      "description": "What holds with the host's sandbox on, from a recorded sandbox run. Derived."
                     }
                   }
                 }

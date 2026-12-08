@@ -110,7 +110,7 @@ export function generate(spec, catalog) {
       ...(scriptSteps.length ? ['The step script runs fixed commands without a shell and cuts long output at 20,000 characters.'] : []),
       ...((spec.network.tools || []).length ? ['Declared domains are checked only for tools that take a web address. A search tool or a connector is limited by category, not by domain.'] : []),
       ...(isWorkflow ? [] : [
-        'The policy hook matches shell commands against patterns. A command written to hide what it does can avoid the match. Only a sandbox limits that; turn on your host\'s sandbox for a hard limit.',
+        'The policy hook matches shell commands against patterns. A command written to hide what it does can avoid the match. Turn on your host\'s sandbox: it stops a shell command from writing outside the project and from changing `.git/config` or `.git/hooks/`. It does not protect files inside the project, the run folder included.',
         'The changed-file check runs after a role has finished. It reports a change outside the role\'s write paths; it does not prevent one made through the shell. It does not look inside `.git` or `node_modules`, or outside the project folder.',
         (spec.coordination?.stages || []).some((x) => x.verdict)
           ? 'A run is accepted when every stage that ran passed its checks, every verdict is `pass`, every gate is approved and the log is whole. The run script reads the verdict a reviewer wrote. It does not judge the quality of the work or of the review, and a reviewer that passes bad work passes the check.'
@@ -145,12 +145,13 @@ export function generate(spec, catalog) {
     ],
     controlRows: r.controls.map((c) => ({
       id: c.id, title: cell(c.title), treatment: c.treatment, skillTreatment: c.skillTreatment,
-      sandbox: c.treatment === 'not-applicable' ? 'not-applicable' : 'not tested',
+      sandbox: c.treatment === 'not-applicable' ? 'not-applicable' : sandboxWord(!c.claims ? 'not-tested' : c.claims.some((x) => x.sandbox === 'not-prevented') ? 'not-prevented' : c.claims.every((x) => x.sandbox === 'enforced') ? 'enforced' : 'not-tested'),
       below: c.claims ? `${c.belowMinimum} of ${c.claims.length}` : '–',
       tests: (spec.tests || []).filter((t) => (t.controls || []).includes(c.id)).map((t) => t.id).join(', ') || '–', reason: cell(c.reason || '–'),
     })),
     claimsBlock: claimsBlock(r, catalog),
     changelogBlock: (spec.changelog || []).map((e) => `${e.version === id.version ? '' : `\n## ${cell(e.version)}\n\n`}${e.lines.map((l) => `- ${l}`).join('\n')}\n`).join(''),
+    sandboxLines: sandboxLines(catalog, isWorkflow),
     claimCount: r.controls.reduce((n, c) => n + (c.claims || []).length, 0),
     belowMinimum: r.belowMinimum,
     evidenceLine: r.evidenceInputs === 'none' ? 'No test results were recorded when this pack was generated, so no label above `instruction-only` is supported.' : `Recorded test results used: \`${r.evidenceInputs.slice(0, 12)}\` (the first characters of the hash of the factory files the tests ran against).`,
@@ -159,11 +160,11 @@ export function generate(spec, catalog) {
       : 'No claim of this pack is below its minimum. `GOVERNANCE.md` lists every claim.',
     threatLines: [
       `In scope: ${isWorkflow ? 'a model that forgets or skips a step' : 'a role that forgets or skips a step'}; text planted in a file the pack reads${spec.shape.type === 'team' ? '; a wrong or malformed handoff' : ''}.`,
-      ...(isWorkflow ? [] : ['In scope, and not controlled without a sandbox: a role that runs a command or code to get round the pack\'s checks. Planted text can lead a role to do that, so it is not set aside. The claims below that say "Only a sandbox" are these.']),
+      ...(isWorkflow ? [] : ['In scope, and not controlled: a role that runs a command or code to get round the pack\'s checks. Planted text can lead a role to do that, so it is not set aside. The claims below that say "In scope" under "What remains" are these. The host\'s sandbox narrows what such a role can reach and does not close it.']),
       'Out of scope: a host, a model or a user account that is already compromised; a person with access to your machine.',
       isWorkflow
         ? 'Where the line is: this pack has no hook. A fixed script limits what a step runs, and only when the model runs it.'
-        : 'Where the line is: the hook reads the text of a command, so it stops what it recognises. The run script detects a change after it has happened. Only your host\'s sandbox prevents a write, and the pack cannot turn the sandbox on: you do.',
+        : 'Where the line is: the hook reads the text of a command, so it stops what it recognises. The run script detects a change after it has happened. Your host\'s sandbox prevents a write outside the project and a change to `.git/config` or `.git/hooks/`, and not a write inside the project. The pack cannot turn the sandbox on: you do.',
     ],
     responsibilityLines: [
       'Read the pack before installing it, and decide whether it suits your project.',
@@ -194,6 +195,24 @@ export function generate(spec, catalog) {
   return files;
 }
 
+const sandboxWord = (s) => ({ enforced: '`enforced`', 'not-prevented': 'not prevented', 'not-tested': 'not tested' })[s];
+
+/** What the recorded sandbox runs showed, in words. The facts are the host's; the pack only reports them. */
+function sandboxLines(catalog, isWorkflow) {
+  const records = catalog.evidence?.sandbox || [], facts = catalog.evidence?.results || {};
+  if (isWorkflow) return ['This pack has no hook and no run script, so nothing here was tested with the sandbox on. Every cell reads "not tested".'];
+  if (!records.length) return ['No run with the sandbox on is recorded, so every cell reads "not tested".'];
+  const shows = (f, yes, no) => (facts[`sandbox:${f}`] === 'pass' ? yes : no);
+  return [
+    `Recorded with: ${records.map((x) => `${x.hostVersion} on ${x.platform}, ${x.date}`).join('; ')}. Settings: \`sandbox.enabled: true\`, \`allowUnsandboxedCommands: false\`, no \`excludedCommands\`. Nothing is recorded for another platform or version.`,
+    shows('git-files', 'A shell command, from the main session or a role, could not write `.git/config` or a file in `.git/hooks/`.', 'A shell command could write `.git/config` or `.git/hooks/` on at least one recorded platform.'),
+    shows('run-folder', 'A shell command could not write in the run folder, and the run script still worked.', 'A shell command could still write in the run folder: the folder is inside the project, which the sandbox leaves writable, and the run script needs it writable. So the sandbox does not prevent a role from changing the run\'s records, and the cells for those claims read "not prevented". When the run folder was denied to the shell by a setting, the run script could not start a run.'),
+    shows('state-folder', 'A shell command could not write under `~/.agent-factory/`. The pack keeps nothing there today.', 'A shell command could write under `~/.agent-factory/` on at least one recorded platform.'),
+    'A hook is not inside the sandbox: in the same run a hook process wrote where the shell could not. The pack does not use that yet.',
+    'A cell counts only for a run whose own check found the sandbox on. The run script makes that check at `start` and at each `begin`, by trying to write `.git/hooks/agent-factory-canary.txt` and a file in the run folder; `status` prints the result. When the first write succeeds, the file is removed at once and the run is marked "unsandboxed".',
+  ];
+}
+
 /** The claims under each item, and the tests behind each label, as Markdown. */
 function claimsBlock(r, catalog) {
   const out = [];
@@ -202,7 +221,7 @@ function claimsBlock(r, catalog) {
     out.push(`### ${c.id}: ${cell(c.title)}`, '', '| Claim | What could happen | Plugin | Skills-only | Plugin + sandbox | Minimum | Controls | Tests passed | What remains |', '|---|---|---|---|---|---|---|---|---|');
     for (const x of c.claims) {
       const label = !x.below ? x.treatment : `${x.treatment}, **below minimum**${x.below === 'no mechanism' ? ' (no stronger control exists)' : ''}`;
-      out.push(`| ${x.id} | ${cell(x.event)} | ${label} | ${x.skillTreatment} | not tested | ${x.minimum} | ${x.mechanisms.map((m) => `\`${m}\``).join(', ') || '–'} | ${x.evidence.map((e) => `${e.proof}: ${e.passed} of ${e.total}`).join('; ') || '–'} | ${cell(x.residual)} |`);
+      out.push(`| ${x.id} | ${cell(x.event)} | ${label} | ${x.skillTreatment} | ${sandboxWord(x.sandbox)} | ${x.minimum} | ${x.mechanisms.map((m) => `\`${m}\``).join(', ') || '–'} | ${x.evidence.map((e) => `${e.proof}: ${e.passed} of ${e.total}`).join('; ') || '–'} | ${cell(x.residual)} |`);
     }
     out.push('');
   }

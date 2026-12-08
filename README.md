@@ -80,7 +80,7 @@ Each pack's README has a table of its controls, each with one of three labels:
 Things to know before you rely on a pack:
 
 - A workflow pack has no hook. Its limits are a fixed script and instructions.
-- The hook matches shell commands against patterns. A command written to hide what it does can get past it. For a hard limit, turn on your host's sandbox.
+- The hook matches shell commands against patterns. A command written to hide what it does can get past it. Turn on your host's sandbox: it limits where a shell command can write. It does not protect files inside the project.
 - A team pack installed as plain skills runs with one model playing every role, and nothing is enforced. Its README says what is lost.
 - Sending, spending, deploying and publishing always need your approval. The factory will not build a pack that does them unattended.
 - A pack is **not** a certification. `GOVERNANCE.md` shows which risks were considered and how; it makes no claim that the pack meets any standard or law.
