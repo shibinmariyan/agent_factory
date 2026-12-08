@@ -19,6 +19,8 @@ const { decide, audit } = await import(path.join(F, 'templates', 'shared', 'hook
 const catalog = loadCatalog();
 const example = () => JSON.parse(fs.readFileSync(path.join(F, 'fixtures', 'example-team.spec.json'), 'utf8'));
 const tmp = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'af-flow-')));
+// A project folder that is a git repository: a pack that commits refuses to start a run anywhere else.
+const repo = () => { const d = tmp(); fs.mkdirSync(path.join(d, '.git')); return d; };
 const rules = (findings) => [...new Set(findings.filter((f) => f.level === 'error').map((f) => f.rule))];
 const resolved = (spec) => ({ ...spec, resolved: resolve(spec, catalog).resolved });
 
@@ -84,15 +86,16 @@ test('flow: a commit rule on an optional reviewing stage is refused', () => {
 
 // T-run
 function project() {
-  const pack = tmp(), proj = tmp(); writePack(pack, files);
+  const pack = tmp(), proj = repo(); writePack(pack, files);
   const run = (...a) => spawnSync(process.execPath, [path.join(pack, 'skills/doc-pair/scripts/run.mjs'), ...a], { cwd: proj, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: proj } });
   const dir = () => path.join(proj, '.agent-factory/runs/doc-pair', fs.readFileSync(path.join(proj, '.agent-factory/runs/doc-pair/ACTIVE'), 'utf8').trim());
   const put = (rel, v) => { fs.mkdirSync(path.dirname(path.join(proj, rel)), { recursive: true }); fs.writeFileSync(path.join(proj, rel), v); };
   const handoff = (id, v) => fs.writeFileSync(path.join(dir(), 'handoffs', `${id}.json`), JSON.stringify(v));
   const log = () => { for (const caller of ['writer', 'reviewer']) audit(dir(), { time: 't', caller, tool: 'Read', categories: ['read'], decision: 'pass', input: 'h' }); };
   const ok = (...a) => { const r = run(...a); assert.equal(r.status, 0, `${a.join(' ')}: ${r.stderr}`); return r.stdout; };
+  const approve = () => { const opened = ok('gate-open', 'publish'); const nonce = /nonce: ([a-f0-9]+)/.exec(opened)?.[1]; return ok('approve', 'publish', '--by', 'Sam', '--nonce', nonce || ''); };
   const stage = (id, v) => { ok('begin', id); if (v) handoff(id, v); return ok('end', id); };
-  return { pack, proj, run, dir, put, handoff, log, ok, stage };
+  return { pack, proj, run, dir, put, handoff, log, ok, stage, approve };
 }
 const DRAFT = { page: 'docs/usage.md', sources: ['src/tool.txt'], summary: 'ok' };
 const PASS = { verdict: 'pass', problems: [] }, FAIL = { verdict: 'fail', problems: ['The page names an option the tool does not have.'] };
@@ -112,7 +115,7 @@ test('T-run: a failed verdict holds the later stages and the run, and a fix is r
   assert.match(p.run('accept').stderr, /stage review is out of date/);
   assert.match(p.stage('review', PASS), /Verdict: pass/);
   assert.match(p.run('begin', 'polish').stderr, /waits for an approval/);
-  p.ok('approve', 'publish', '--by', 'Sam');
+  p.approve();
   p.stage('polish'); p.log();
   assert.match(p.ok('accept'), /Left out of this run: api \(no API pages in this request; agreed by Sam\)[\s\S]*every verdict is pass/);
 });
@@ -144,12 +147,12 @@ test('T-run: a stage that was left out is required again when a changed file mat
   assert.match(p.run('begin', 'review').stderr, /Stage api was left out of this run, but files were changed that require it: docs\/api\/list.md/);
   assert.match(p.run('accept').stderr, /stage api was left out, but files were changed that require it/);
   p.stage('api', { pages: ['docs/api/list.md'] });
-  p.stage('review', PASS); p.ok('approve', 'publish', '--by', 'Sam'); p.stage('polish'); p.log();
+  p.stage('review', PASS); p.approve(); p.stage('polish'); p.log();
   assert.ok(!/Left out/.test(p.ok('accept')));
 });
 test('T-run: a role whose only stage was left out need not appear in the log', () => {
   const s = flow((x) => { x.coordination.stages[3] = { id: 'polish', role: 'writer', after: ['review'], optional: true }; });
-  const pack = tmp(), proj = tmp(); writePack(pack, generate(resolved(s), catalog));
+  const pack = tmp(), proj = repo(); writePack(pack, generate(resolved(s), catalog));
   const run = (...a) => spawnSync(process.execPath, [path.join(pack, 'skills/doc-pair/scripts/run.mjs'), ...a], { cwd: proj, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: proj } });
   assert.equal(run('start').status, 0);
   assert.equal(run('skip', 'polish', '--by', 'Sam', '--why', 'nothing', 'to', 'polish').status, 0);
@@ -190,7 +193,7 @@ test('T-hook: a pack without the commit rule leaves commits to the action levels
 test('T-hook: the hook reads the run record and the branch itself', () => {
   const p = project();
   const hook = (command) => spawnSync(process.execPath, [path.join(p.pack, 'hooks/policy.mjs')], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }), cwd: p.proj, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: p.proj } }).stdout;
-  fs.mkdirSync(path.join(p.proj, '.git')); fs.writeFileSync(path.join(p.proj, '.git/HEAD'), 'ref: refs/heads/feature/MT-1-pages\n');
+  fs.writeFileSync(path.join(p.proj, '.git/HEAD'), 'ref: refs/heads/feature/MT-1-pages\n');
   p.ok('start'); p.stage('draft', DRAFT); skipApi(p);
   assert.match(hook('git commit -m x'), /No commit until stage \\"review\\" of a run has passed/);
   p.stage('review', PASS);
@@ -219,14 +222,15 @@ function grouped(change = () => {}) {
 }
 const gFiles = generate(resolved(grouped()), catalog);
 function groupProject() {
-  const pack = tmp(), proj = tmp(); writePack(pack, gFiles);
+  const pack = tmp(), proj = repo(); writePack(pack, gFiles);
   const run = (...a) => spawnSync(process.execPath, [path.join(pack, 'skills/doc-pair/scripts/run.mjs'), ...a], { cwd: proj, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: proj } });
   const dir = () => path.join(proj, '.agent-factory/runs/doc-pair', fs.readFileSync(path.join(proj, '.agent-factory/runs/doc-pair/ACTIVE'), 'utf8').trim());
   const put = (rel, v) => { fs.mkdirSync(path.dirname(path.join(proj, rel)), { recursive: true }); fs.writeFileSync(path.join(proj, rel), v); };
   const handoff = (id, v) => fs.writeFileSync(path.join(dir(), 'handoffs', `${id}.json`), JSON.stringify(v));
   const ok = (...a) => { const r = run(...a); assert.equal(r.status, 0, `${a.join(' ')}: ${r.stderr}`); return r.stdout; };
+  const approve = () => { const opened = ok('gate-open', 'publish'); const nonce = /nonce: ([a-f0-9]+)/.exec(opened)?.[1]; return ok('approve', 'publish', '--by', 'Sam', '--nonce', nonce || ''); };
   const finish = () => {
-    ok('begin', 'notes'); ok('end', 'notes'); ok('begin', 'review'); handoff('review', PASS); ok('end', 'review'); ok('approve', 'publish', '--by', 'Sam');
+    ok('begin', 'notes'); ok('end', 'notes'); ok('begin', 'review'); handoff('review', PASS); ok('end', 'review'); approve();
     for (const caller of ['writer', 'coder', 'reviewer']) audit(dir(), { time: 't', caller, tool: 'Read', categories: ['read'], decision: 'pass', input: 'h' });
     return ok('accept');
   };
@@ -313,7 +317,7 @@ test('ignored: a malformed entry fails the schema', () => {
 });
 test('T-run: files a tool writes into an ignored folder neither fail a stage nor count as its work', () => {
   const s = grouped((x) => { x.coordination.ignoredPaths = IGNORE; });
-  const pack = tmp(), proj = tmp(); writePack(pack, generate(resolved(s), catalog));
+  const pack = tmp(), proj = repo(); writePack(pack, generate(resolved(s), catalog));
   const run = (...a) => spawnSync(process.execPath, [path.join(pack, 'skills/doc-pair/scripts/run.mjs'), ...a], { cwd: proj, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: proj } });
   const ok = (...a) => { const r = run(...a); assert.equal(r.status, 0, `${a.join(' ')}: ${r.stderr}`); return r.stdout; };
   const put = (rel, v) => { fs.mkdirSync(path.dirname(path.join(proj, rel)), { recursive: true }); fs.writeFileSync(path.join(proj, rel), v); };
@@ -328,4 +332,239 @@ test('T-run: files a tool writes into an ignored folder neither fail a stage nor
   fs.writeFileSync(path.join(dir(), 'handoffs', 'draft.json'), JSON.stringify(DRAFT));
   assert.match(ok('end', 'draft'), /1 file\(s\) changed/);
   assert.doesNotMatch(ok('status'), /\.engram/);
+});
+
+// D49: skills a role loads only when a condition holds.
+function conditional(change = () => {}) {
+  const s = example();
+  const role = s.roles[0], sid = 'stack-rules';
+  s.skills = [...(s.skills || []), { id: sid, description: 'Rules for one stack, applied only on a project that uses it.', source: 'generated', whenToUse: ['Working on a project that uses that stack.'], procedure: ['Follow the project conventions first.'], checks: ['The change follows the rules above.'] }];
+  role.conditionalSkills = [{ skill: sid, when: 'the project uses that stack.' }];
+  change(s, role, sid);
+  return { s, role, sid };
+}
+
+test('conditional skill: the spec passes and the role file loads it only on its condition', () => {
+  const { s, role, sid } = conditional();
+  assert.deepEqual(rules(validateSpec(s, catalog)), []);
+  const files = generate(resolved(s), catalog);
+  const roleFile = String(files[`agents/${role.id}.md`]);
+  assert.match(roleFile, new RegExp(`${sid}\\\` \\(named[^\\n]*only when the project uses that stack\\. Otherwise do not load it\\.`));
+  assert.doesNotMatch(roleFile, new RegExp(`${sid}\\\` \\(named[^\\n]*before you start`));
+  assert.match(roleFile, /^tools: .*\bSkill\b/m);
+});
+
+test('conditional skill: an unknown skill, one listed twice, and a condition with no full stop are refused', () => {
+  assert.ok(rules(validateSpec(conditional((s, role) => { role.conditionalSkills[0].skill = 'no-such-skill'; }).s, catalog)).includes('V04'));
+  assert.ok(rules(validateSpec(conditional((s, role, sid) => { role.skills = [sid]; }).s, catalog)).includes('V04'));
+  assert.ok(rules(validateSpec(conditional((s, role) => { role.conditionalSkills[0].when = 'the project uses that stack'; }).s, catalog)).includes('V04'));
+});
+
+
+// T-usage (D51): figures come from the host's own records. The fixture below is the shape the host wrote on 2026-12-08;
+// if a host update changes that shape, these tests are where it shows.
+function records(p, { role = 'doc-pair:writer', lines }) {
+  const dir = tmp(), sub = path.join(dir, 'session-1', 'subagents'); fs.mkdirSync(sub, { recursive: true });
+  fs.writeFileSync(path.join(sub, 'agent-a1.meta.json'), JSON.stringify({ agentType: role }));
+  fs.writeFileSync(path.join(sub, 'agent-a1.jsonl'), lines.map((l) => (typeof l === 'string' ? l : JSON.stringify(l))).join('\n'));
+  return dir;
+}
+const reply = (id, usage, content = [{ type: 'text', text: 'x' }]) => ({ type: 'assistant', isSidechain: true, timestamp: new Date().toISOString(), message: { id, model: 'claude-sonnet-5-5', usage, content } });
+const USE = { input_tokens: 10, output_tokens: 20, cache_read_input_tokens: 300, cache_creation_input_tokens: 40 };
+
+test('T-usage: a reply logged twice is counted once, and the row is tied to its stage', () => {
+  const p = project(); p.ok('start'); p.ok('begin', 'draft');
+  const dir = records(p, { lines: [
+    { type: 'user', timestamp: new Date().toISOString() },
+    reply('msg_1', USE), reply('msg_1', USE, [{ type: 'tool_use', id: 't1', name: 'Read', input: { file_path: path.join(p.proj, 'src/tool.txt') } }]),
+    reply('msg_2', USE),
+  ] });
+  const out = p.ok('usage', '--records', dir);
+  assert.match(out, /writer \/ draft \(first work\): in 20, out 40, cache read 600, cache write 80, tool calls 1/);
+  const saved = JSON.parse(fs.readFileSync(path.join(p.dir(), 'usage.json'), 'utf8'));
+  assert.equal(saved.rows[0].replies, 2);
+  assert.deepEqual(saved.rows[0].filesRead, ['src/tool.txt']);
+  assert.equal(saved.total.tokensOut, 40);
+});
+test('T-usage: a record in a shape the script does not know gives "unavailable" and no total', () => {
+  const p = project(); p.ok('start'); p.ok('begin', 'draft');
+  const dir = records(p, { lines: [reply('msg_1', USE), reply('msg_2', { tokens: 5 })] });
+  const out = p.ok('usage', '--records', dir);
+  assert.match(out, /writer: usage unavailable/);
+  assert.match(out, /No total/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(p.dir(), 'usage.json'), 'utf8')).total, null);
+});
+test('T-usage: records of other agents and other times are left out, and no records means unavailable', () => {
+  const p = project(); p.ok('start'); p.ok('begin', 'draft');
+  const old = { ...reply('msg_0', USE), timestamp: '2020-01-01T00:00:00.000Z' };
+  assert.match(p.ok('usage', '--records', records(p, { lines: [old] })), /Usage unavailable: no agent record falls inside this run/);
+  assert.match(p.ok('usage', '--records', records(p, { role: 'web-fetch', lines: [reply('msg_1', USE)] })), /Usage unavailable/);
+  assert.match(p.ok('usage', '--records', path.join(tmp(), 'missing')), /Usage unavailable: the host keeps no agent records/);
+});
+test('T-usage: a role that ran on another tier than the one recorded for it is reported', () => {
+  const p = project(); p.ok('start'); p.ok('begin', 'draft');
+  const dir = records(p, { lines: [reply('msg_1', USE)] });
+  assert.match(p.ok('usage', '--records', dir), /No models\.json/);
+  fs.writeFileSync(path.join(p.dir(), 'models.json'), JSON.stringify({ roles: { writer: 'sonnet' } }));
+  assert.match(p.ok('usage', '--records', dir), /every role ran on the tier recorded for it \(writer sonnet\)/);
+  fs.writeFileSync(path.join(p.dir(), 'models.json'), JSON.stringify({ roles: { writer: 'opus' } }));
+  assert.match(p.ok('usage', '--records', dir), /1 difference\(s\)[\s\S]*writer \/ draft: chosen opus, ran on claude-sonnet-5-5/);
+  fs.writeFileSync(path.join(p.dir(), 'models.json'), JSON.stringify({ roles: {} }));
+  assert.match(p.ok('usage', '--records', dir), /writer: no tier was recorded for this role/);
+});
+test('T-usage: tokens are grouped by role, stage and tier, and the two largest consumers are named', () => {
+  const p = project(); p.ok('start'); p.ok('begin', 'draft');
+  const dir = records(p, { lines: [reply('msg_1', USE)] });
+  const out = p.ok('usage', '--records', dir);
+  assert.match(out, /By tier \(all tokens\): sonnet 370/);
+  assert.match(out, /Two largest consumers: writer 370 \(100%\)\. Ranked by token count, not by price\./);
+  const saved = JSON.parse(fs.readFileSync(path.join(p.dir(), 'usage.json'), 'utf8'));
+  assert.equal(saved.byRole.writer.all, 370);
+  assert.equal(saved.byStage.draft.starts, 1);
+  assert.equal(saved.byTier.sonnet.cacheRead, 300);
+  // No groups and no ranking from a set that could not be read in full.
+  const bad = p.ok('usage', '--records', records(p, { lines: [reply('msg_1', USE), reply('msg_2', { tokens: 5 })] }));
+  assert.doesNotMatch(bad, /largest/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(p.dir(), 'usage.json'), 'utf8')).largest, undefined);
+});
+
+// T-models (D52): the script works the tier of each role out; the orchestrator only passes it on.
+function levelled(cap = 'opus', floor = 'sonnet') {
+  const s = flow((x) => { x.roles.find((r) => r.id === 'reviewer').modelStep = 0; x.roles.find((r) => r.id === 'writer').modelStep = 1; x.coordination.modelCap = cap; x.coordination.modelFloor = floor; });
+  assert.deepEqual(rules(validateSpec(s, catalog)), []);
+  const pack = tmp(), proj = repo(), out = generate(resolved(s), catalog); writePack(pack, out);
+  const run = (...a) => spawnSync(process.execPath, [path.join(pack, 'skills/doc-pair/scripts/run.mjs'), ...a], { cwd: proj, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: proj } });
+  assert.equal(run('start').status, 0);
+  const saved = () => JSON.parse(fs.readFileSync(path.join(proj, '.agent-factory/runs/doc-pair', fs.readFileSync(path.join(proj, '.agent-factory/runs/doc-pair/ACTIVE'), 'utf8').trim(), 'models.json'), 'utf8'));
+  return { run, saved, out };
+}
+test('T-models: the three expected tables, and a floor that cannot be kept', () => {
+  let p = levelled(); assert.equal(p.run('models', 'fable').status, 0);
+  assert.deepEqual(p.saved().roles, { reviewer: 'opus', writer: 'sonnet' });
+  p = levelled(); assert.equal(p.run('models', 'opus').status, 0);
+  assert.deepEqual(p.saved().roles, { reviewer: 'opus', writer: 'sonnet' });
+  p = levelled(); assert.match(p.run('models', 'opus', '--host-max', 'sonnet').stdout, /The levels collapsed: every role is on sonnet/);
+  assert.deepEqual(p.saved().roles, { reviewer: 'sonnet', writer: 'sonnet' });
+  p = levelled(); assert.match(p.run('models', 'sonnet', '--host-max', 'haiku').stderr, /cannot be met/);
+  assert.match(p.out['skills/doc-pair/SKILL.md'], /Pass as `model` the tier that `models\.json`/);
+});
+test('T-models: the table is worked out again once, only after a host limit, only downwards', () => {
+  const p = levelled(); assert.equal(p.run('models', 'opus').status, 0);
+  assert.match(p.run('models', 'opus').stderr, /already recorded/);
+  assert.match(p.run('models', 'fable', '--host-max', 'opus').stderr, /already recorded/);
+  assert.equal(p.run('models', 'opus', '--host-max', 'sonnet').status, 0);
+  assert.match(p.run('models', 'opus', '--host-max', 'sonnet').stderr, /already worked out again once/);
+});
+test('T-models: levels are for every role or none, and a pack without them has no models command', () => {
+  assert.ok(rules(validateSpec(flow((x) => { x.roles[0].modelStep = 0; }), catalog)).includes('V04'));
+  assert.ok(rules(validateSpec(flow((x) => { x.coordination.modelCap = 'opus'; }), catalog)).includes('V04'));
+  const p = project(); p.ok('start');
+  assert.match(p.run('models', 'opus').stderr, /sets no model levels/);
+});
+
+// Fewer turns (D56): one call may end a stage and begin the next, begin several, or leave several out.
+test('T-run: one call ends a stage and begins the next only if the first passed, and prints the state', () => {
+  const p = project(); p.ok('start'); p.ok('begin', 'draft'); p.handoff('draft', DRAFT);
+  const out = p.ok('end', 'draft', '--begin', 'api');
+  assert.match(out, /Stage draft passed its checks[\s\S]*Stage api started for role writer[\s\S]*State: done draft; running api; left out none; not started review, polish; gates: /);
+  // A stage that fails its checks begins nothing.
+  const bad = p.run('end', 'api', '--begin', 'review');
+  assert.notEqual(bad.status, 0);
+  assert.match(bad.stderr, /handoff file handoffs\/api\.json was not written/);
+  assert.doesNotMatch(p.ok('status'), /review \(reviewer\): running/);
+  assert.match(p.run('end', 'draft', 'api').stderr, /Usage: end <stage> \[--begin <stage> \.\.\.\]/);
+  assert.match(p.run('end', 'draft', '--begin', 'nowhere').stderr, /Unknown stage/);
+});
+test('T-run: several stages are left out in one call, or none of them', () => {
+  const s = flow((x) => { x.coordination.stages.splice(2, 0, { id: 'extra', role: 'writer', after: ['draft'], optional: true }); x.coordination.stages[3].after = ['draft', 'api']; });
+  assert.deepEqual(rules(validateSpec(s, catalog)), []);
+  const pack = tmp(), proj = repo(); writePack(pack, generate(resolved(s), catalog));
+  const run = (...a) => spawnSync(process.execPath, [path.join(pack, 'skills/doc-pair/scripts/run.mjs'), ...a], { cwd: proj, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: proj } });
+  assert.equal(run('start').status, 0);
+  const none = run('skip', 'api', 'draft', '--by', 'Sam', '--why', 'not', 'needed');
+  assert.match(none.stderr, /Stage draft is required in every run[\s\S]*Nothing was recorded/);
+  assert.doesNotMatch(run('status').stdout, /left out/);
+  const both = run('skip', 'api', 'extra', '--by', 'Sam', '--why', 'not', 'needed');
+  assert.equal(both.status, 0, both.stderr);
+  assert.match(both.stdout, /Stage api is left out[\s\S]*Stage extra is left out/);
+  assert.match(run('skip', '--by', 'Sam', '--why', 'not needed').stderr, /skip <stage> \[<stage> \.\.\.\]/);
+});
+test('T-run: a pack that commits starts a run only in a git repository, and never makes one', () => {
+  const pack = tmp(), proj = tmp(); writePack(pack, files);
+  const r = spawnSync(process.execPath, [path.join(pack, 'skills/doc-pair/scripts/run.mjs'), 'start'], { cwd: proj, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: proj } });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /not a git repository[\s\S]*do not create a repository/);
+  assert.ok(!fs.existsSync(path.join(proj, '.git')) && !fs.existsSync(path.join(proj, '.agent-factory')));
+});
+test('T-models: start can record the model table in the same call, and refuses a tier it does not know', () => {
+  const s = flow((x) => { x.roles.find((r) => r.id === 'reviewer').modelStep = 0; x.roles.find((r) => r.id === 'writer').modelStep = 1; x.coordination.modelCap = 'opus'; x.coordination.modelFloor = 'sonnet'; });
+  const pack = tmp(), proj = repo(); writePack(pack, generate(resolved(s), catalog));
+  const run = (...a) => spawnSync(process.execPath, [path.join(pack, 'skills/doc-pair/scripts/run.mjs'), ...a], { cwd: proj, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: proj } });
+  assert.match(run('start', '--models', 'best').stderr, /Usage: start/);
+  assert.ok(!fs.existsSync(path.join(proj, '.agent-factory')));
+  assert.match(run('start', '--models', 'opus').stdout, /Run \S+ started[\s\S]*reviewer: opus[\s\S]*writer: sonnet/);
+  assert.match(project().run('start', '--models', 'opus').stderr, /Usage: start/);
+});
+
+// Role-written handoffs (D56) and the reply limit (D57).
+function ownHandoffs(change = () => {}) {
+  const s = flow((x) => { x.coordination.roleHandoffs = true; x.coordination.replyLimit = 2000; change(x); });
+  const out = generate(resolved(s), catalog);
+  return { s, out, policy: JSON.parse(out['hooks/policy.json']), cfg: JSON.parse(out['skills/doc-pair/scripts/run-config.json']) };
+}
+test('handoffs: with roleHandoffs the role is told to write its file and to reply briefly, and the orchestrator is told not to', () => {
+  const { s, out, policy: pol, cfg } = ownHandoffs();
+  assert.deepEqual(rules(validateSpec(s, catalog)), []);
+  assert.deepEqual(pol.handoffs.draft, { role: 'writer', writes: 'draft' });
+  assert.equal(cfg.roleHandoffs, true); assert.equal(cfg.replyLimit, 2000);
+  const reviewer = out['agents/reviewer.md'];
+  assert.match(reviewer, /^tools: .*\bWrite\b/m);
+  assert.match(reviewer, /Write it with the Write tool to the handoff path the orchestrator gave you/);
+  assert.match(reviewer, /at most 2000 characters[\s\S]*Never drop a finding to fit: the reply gives the count, the handoff file holds all of them\./);
+  const skill = out['skills/doc-pair/SKILL.md'];
+  assert.match(skill, /The role writes that file itself; never write or change it/);
+  assert.doesNotMatch(skill, /Save it unchanged as/);
+  // Without the option nothing changes for a pack.
+  assert.doesNotMatch(files['agents/reviewer.md'], /handoff path the orchestrator gave you/);
+  assert.equal(policy.handoffs, undefined);
+  assert.ok(rules(validateSpec(ownHandoffs((x) => { x.roles.find((r) => r.id === 'writer').instances = 2; }).s, catalog)).includes('V16'));
+});
+test('T-run: with roleHandoffs, beginning a stage again removes the earlier handoff, so the role must write it again', () => {
+  const { out } = ownHandoffs();
+  const pack = tmp(), proj = repo(); writePack(pack, out);
+  const run = (...a) => spawnSync(process.execPath, [path.join(pack, 'skills/doc-pair/scripts/run.mjs'), ...a], { cwd: proj, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: proj } });
+  const dir = () => path.join(proj, '.agent-factory/runs/doc-pair', fs.readFileSync(path.join(proj, '.agent-factory/runs/doc-pair/ACTIVE'), 'utf8').trim());
+  assert.equal(run('start').status, 0);
+  assert.match(run('begin', 'draft').stdout, /Writes: \S+handoffs\/draft\.json \(the role writes this file itself/);
+  fs.writeFileSync(path.join(dir(), 'handoffs/draft.json'), JSON.stringify(DRAFT));
+  assert.equal(run('end', 'draft').status, 0);
+  assert.equal(run('begin', 'draft').status, 0);
+  assert.ok(!fs.existsSync(path.join(dir(), 'handoffs/draft.json')));
+  assert.match(run('end', 'draft').stderr, /handoff file handoffs\/draft\.json was not written/);
+});
+
+test('T-usage: the orchestrator is counted from the reply that loaded the pack, and a long reply is reported', () => {
+  const { out } = ownHandoffs();
+  const pack = tmp(), proj = repo(); writePack(pack, out);
+  const run = (...a) => spawnSync(process.execPath, [path.join(pack, 'skills/doc-pair/scripts/run.mjs'), ...a], { cwd: proj, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: proj } });
+  const before = new Date(Date.now() - 5000).toISOString(), earlier = new Date(Date.now() - 60000).toISOString();
+  assert.equal(run('start').status, 0); assert.equal(run('begin', 'draft').status, 0);
+  const dir = tmp(), sub = path.join(dir, 'session-1', 'subagents'); fs.mkdirSync(sub, { recursive: true });
+  const main = (id, timestamp, content) => ({ type: 'assistant', timestamp, message: { id, model: 'claude-opus-5-5', usage: USE, content } });
+  fs.writeFileSync(path.join(dir, 'session-1.jsonl'), [
+    main('m0', earlier, [{ type: 'text', text: 'something else, before the pack' }]),
+    main('m1', before, [{ type: 'tool_use', id: 's1', name: 'Skill', input: { skill: 'doc-pair:doc-pair' } }]),
+    main('m2', new Date().toISOString(), [{ type: 'text', text: 'working' }]),
+  ].map((l) => JSON.stringify(l)).join('\n'));
+  fs.writeFileSync(path.join(sub, 'agent-a1.meta.json'), JSON.stringify({ agentType: 'doc-pair:writer' }));
+  fs.writeFileSync(path.join(sub, 'agent-a1.jsonl'), JSON.stringify(reply('r1', USE, [{ type: 'text', text: 'y'.repeat(2500) }])));
+  const text = run('usage', '--records', dir).stdout;
+  // m1 (the pack load) and m2 are counted; m0, before the pack was loaded, is not.
+  assert.match(text, /orchestrator: in 20, out 40, .*counted from the pack load/);
+  assert.match(text, /writer \/ draft .*reply 2500 characters: over the limit of 2000/);
+  assert.match(text, /Three most expensive stages \(all tokens\): draft 370/);
+  assert.match(text, /Every row is measured from the host's records, not reported by a model/);
+  // No pack load in the record (the user typed the command): the count starts at the run, and says so.
+  fs.writeFileSync(path.join(dir, 'session-1.jsonl'), [main('m0', earlier, [{ type: 'text', text: 'x' }]), main('m2', new Date().toISOString(), [{ type: 'text', text: 'working' }])].map((l) => JSON.stringify(l)).join('\n'));
+  assert.match(run('usage', '--records', dir).stdout, /orchestrator: in 10, out 20, .*counted from the run start/);
 });

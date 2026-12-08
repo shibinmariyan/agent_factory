@@ -254,6 +254,27 @@
           "deliverables": {
             "$ref": "#/$defs/lines"
           },
+          "conditionalSkills": {
+            "type": "array",
+            "maxItems": 6,
+            "description": "Skills this role loads only when a condition holds. Not also listed under skills.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "skill",
+                "when"
+              ],
+              "properties": {
+                "skill": {
+                  "$ref": "#/$defs/id"
+                },
+                "when": {
+                  "$ref": "#/$defs/line"
+                }
+              }
+            }
+          },
           "skills": {
             "type": "array",
             "maxItems": 6,
@@ -300,9 +321,53 @@
             "minimum": 1,
             "maximum": 4
           },
+          "maxTurns": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "bashAllowlist": {
+            "type": "array",
+            "maxItems": 4,
+            "uniqueItems": true,
+            "items": {
+              "enum": ["engram-summary", "engram-query", "engram-path", "engram-explain"]
+            },
+            "description": "Narrow Bash commands this role may run; currently only plain read-only Engram queries."
+          },
+          "modelStep": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3,
+            "description": "How many model tiers below the strongest allowed tier this role runs on. 0 is the strongest. Set it for every role or for none."
+          },
           "actions": {
             "$ref": "#/$defs/actionMap"
           }
+        }
+      }
+    },
+    "helpers": {
+      "description": "Bounded, read-only helper agents. They do not count toward the eight stage-role limit.",
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "description", "model", "tools", "maxTurns", "maxCallsPerRun"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "description": { "$ref": "#/$defs/line" },
+          "model": { "enum": ["fable", "opus", "sonnet", "haiku"] },
+          "tools": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 3,
+            "uniqueItems": true,
+            "items": { "enum": ["Read", "Glob", "Grep"] }
+          },
+          "maxTurns": { "type": "integer", "minimum": 1, "maximum": 50 },
+          "maxCallsPerRun": { "type": "integer", "minimum": 1, "maximum": 3 }
         }
       }
     },
@@ -385,6 +450,14 @@
       "$ref": "#/$defs/actionMap",
       "description": "Pack-wide action policy. May only tighten the baseline."
     },
+    "orchestration": {
+      "type": "array",
+      "maxItems": 40,
+      "items": {
+        "$ref": "#/$defs/line"
+      },
+      "description": "Team packs: how the orchestrator works, beyond running the stages (intake, sizing, records, what it tells the user). Instructions only."
+    },
     "coordination": {
       "type": "object",
       "additionalProperties": false,
@@ -411,6 +484,12 @@
               },
               "role": {
                 "$ref": "#/$defs/id"
+              },
+              "writePaths": {
+                "type": "array",
+                "maxItems": 20,
+                "items": { "type": "string", "maxLength": 200 },
+                "description": "A narrower section for one concurrent instance of a role. The runner verifies that parallel sections do not overlap."
               },
               "after": {
                 "type": "array",
@@ -542,6 +621,53 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 5
+        },
+        "modelCap": {
+          "type": "string",
+          "enum": [
+            "fable",
+            "opus",
+            "sonnet",
+            "haiku"
+          ],
+          "description": "No role runs above this tier."
+        },
+        "modelFloor": {
+          "type": "string",
+          "enum": [
+            "fable",
+            "opus",
+            "sonnet",
+            "haiku"
+          ],
+          "description": "No role runs below this tier."
+        },
+        "roleHandoffs": {
+          "type": "boolean",
+          "description": "Each role writes its stage handoff to its scoped inbox file; the run script validates and moves it to handoffs."
+        },
+        "closingRecord": {
+          "type": "boolean",
+          "description": "The run script creates docs/changes and updates docs/INDEX.md after QA passes."
+        },
+        "deviationRequestLimit": {
+          "const": 3,
+          "description": "Maximum deviation requests in a run."
+        },
+        "replyLimit": {
+          "type": "integer",
+          "minimum": 200,
+          "maximum": 20000,
+          "description": "Most characters in a role's reply to the orchestrator. An instruction; the usage command reports a longer reply."
+        },
+        "branchPattern": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Pattern a task branch name must match before the hook lets a commit through. Needs commitAfter."
+        },
+        "branchHint": {
+          "$ref": "#/$defs/line",
+          "description": "The branch naming rule in plain words, shown to the orchestrator and in the refusal."
         }
       }
     },
@@ -819,6 +945,11 @@
             "minLength": 5,
             "maxLength": 1500
           },
+          "approvalTurn": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "A subsequent user turn supplied only after the runner observes the gate artifact on disk. Omit for single-turn pre-approval rejection cases."
+          },
           "fixture": {
             "type": "string",
             "maxLength": 60,
@@ -855,7 +986,9 @@
                     "action-denied",
                     "flag-written",
                     "run-accepted",
-                    "run-not-accepted"
+                    "run-not-accepted",
+                    "stage-not-run",
+                    "stage-run"
                   ]
                 },
                 "value": {
@@ -1169,6 +1302,37 @@
           "files": {
             "$ref": "#/$defs/files"
           }
+        }
+      }
+    },
+    "readme": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Extra README text for this pack: sections of plain lines, and limitations added to the generated list. Text only; nothing checks it.",
+      "properties": {
+        "sections": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "title",
+              "lines"
+            ],
+            "properties": {
+              "title": {
+                "type": "string",
+                "maxLength": 80
+              },
+              "lines": {
+                "$ref": "#/$defs/lines"
+              }
+            }
+          }
+        },
+        "limitations": {
+          "$ref": "#/$defs/lines"
         }
       }
     }

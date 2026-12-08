@@ -1,6 +1,6 @@
 // Checker for the fixed JSON Schema subset described in schemas/README.md.
 const KEYWORDS = new Set(['type', 'properties', 'required', 'additionalProperties', 'items', 'enum', 'const', 'pattern',
-  'minLength', 'maxLength', 'minItems', 'maxItems', 'minimum', 'maximum', '$defs', '$ref', 'description']);
+  'minLength', 'maxLength', 'minItems', 'maxItems', 'uniqueItems', 'minimum', 'maximum', '$defs', '$ref', 'description']);
 const TYPES = new Set(['object', 'array', 'string', 'integer', 'number', 'boolean']);
 
 /** Problems with the schema itself: any keyword the checker does not implement. */
@@ -45,6 +45,7 @@ export function check(root, value) {
     if (t === 'array') {
       if (schema.minItems !== undefined && v.length < schema.minItems) errors.push({ path: p, message: `fewer than ${schema.minItems} items` });
       if (schema.maxItems !== undefined && v.length > schema.maxItems) errors.push({ path: p, message: `more than ${schema.maxItems} items` });
+      if (schema.uniqueItems && new Set(v.map((x) => JSON.stringify(x))).size !== v.length) errors.push({ path: p, message: 'items must be unique' });
       if (schema.items) v.forEach((x, i) => visit(schema.items, x, `${p}[${i}]`));
     }
     if (t === 'object') {

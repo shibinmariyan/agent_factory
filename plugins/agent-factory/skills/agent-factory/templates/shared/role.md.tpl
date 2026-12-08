@@ -2,6 +2,7 @@
 name: {{id}}
 description: {{json description}}
 tools: {{tools}}
+{{frontmatterExtra}}
 ---
 You are the `{{id}}` role of the `{{pack}}` pack. You were started by its orchestrator for one stage of a run.
 

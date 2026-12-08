@@ -40,6 +40,11 @@ test('schema: checks types, required, enum, pattern, lengths, unknown fields', (
   assert.equal(check(s, { a: 'y' }).length, 2);
   assert.equal(check(s, { a: 'xy', b: 3, c: [1, -1], d: 0 }).length, 4);
 });
+test('schema: uniqueItems rejects duplicate entries', () => {
+  const s = { type: 'array', uniqueItems: true, items: { type: 'string' } };
+  assert.deepEqual(check(s, ['a', 'b']), []);
+  assert.equal(check(s, ['a', 'a']).length, 1);
+});
 test('schema: the example spec is valid, and catalog files are consistent', () => {
   assert.deepEqual(check(loadSchema(), example()), []);
   const ids = new Set(catalog.mechanisms.map((m) => m.id));

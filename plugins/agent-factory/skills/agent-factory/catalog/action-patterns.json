@@ -9,6 +9,7 @@
     "(^|/)\\.claude-plugin/",
     "(^|/)hooks/hooks\\.json$",
     "^\\.git/",
+    "(^|/)CLAUDE\\.md$",
     "(^|/)\\.(bashrc|zshrc|profile)$"
   ],
   "opaque": [

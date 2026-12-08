@@ -48,6 +48,6 @@ Ask your agent for the job in plain words, for example: "{{examplePrompt}}"
 - {{.}}
 {{/each}}
 
-## More
+{{extraBlock}}## More
 
 `GOVERNANCE.md` maps this pack to the standards it was checked against and lists your responsibilities. `SECURITY.md` says how to report a problem. To check that these files match the spec, regenerate the pack from `pack.spec.json` with Agent Factory {{factoryVersion}} and compare.
