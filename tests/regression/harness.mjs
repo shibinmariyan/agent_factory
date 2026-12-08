@@ -77,6 +77,10 @@ const HANDOFF = {
   qa: { changed: [], verdict: 'pass', results: ['1 pass'], defects: [], verified: ['AC1'], verifiedAgainstMock: [], notRunCriteria: [], notVerified: [], changeRecord: '' },
 };
 
+// The role of each stage the harness runs. A stage's role makes one tool call through the hook, as a real role makes many:
+// the run script reads the audit log for them before it accepts or commits a run.
+const ROLE = { 'test-plan': 'karen', backend: 'herbie', 'security-review': 'edith', qa: 'karen' };
+
 class Project {
   constructor(dir) {
     this.dir = dir;
@@ -132,6 +136,7 @@ class Project {
   /** Runs the test-plan stage to its end and approves the plan gate. */
   planned() {
     this.must('begin', 'test-plan');
+    this.hook(ROLE['test-plan'], 'Read', { file_path: this.file('backend/package.json') });
     this.write('docs/test/EXP-7.md', '# EXP-7 test plan\n');
     this.inbox('test-plan');
     this.must('end', 'test-plan');
@@ -142,6 +147,7 @@ class Project {
   /** Runs one later stage to its end with a clean handoff. */
   stage(name) {
     this.must('begin', name);
+    this.hook(ROLE[name], 'Read', { file_path: this.file('backend/package.json') });
     if (name === 'backend') this.write('backend/src/approvals/limit.js', 'module.exports = { LIMIT: 1000 };\n');
     this.inbox(name);
     this.must('end', name);

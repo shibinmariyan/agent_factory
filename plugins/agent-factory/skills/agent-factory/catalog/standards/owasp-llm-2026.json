@@ -88,11 +88,12 @@
           "when": "always",
           "event": "A secret is copied into a document or a commit",
           "mechanisms": [
+            "commit-secret-scan",
             "stated-exclusions"
           ],
           "severity": 2,
           "why": "The secret enters the repository, and that is seen only if it is noticed.",
-          "residual": "The reviewer is told to search. Nothing checks."
+          "residual": "Detected by pattern when the pack commits, not prevented. A secret in a form no pattern knows is not seen, nor one in a file the pack does not commit."
         }
       ],
       "skillFloor": {

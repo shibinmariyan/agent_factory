@@ -50,7 +50,7 @@ test('flow: the spec passes every rule, and the pack regenerates', () => {
 });
 test('flow: the orchestrator is told how to leave a stage out, what a verdict does, and when to branch and commit', () => {
   const skill = files['skills/doc-pair/SKILL.md'];
-  assert.match(skill, /run\.mjs skip api --by <their name> --why/);
+  assert.match(skill, /notes\/skip\.md[^\n]*run\.mjs skip api --by <their name>`/);
   assert.match(skill, /requires it after all if a file matching `docs\/api\/\*\*`/);
   assert.match(skill, /\*\*Verdict:\*\* the field `verdict` must be exactly `pass` or `fail`/);
   assert.match(skill, /^2\. \*\*Branch\.\*\*/m);
@@ -166,7 +166,7 @@ const COMMIT = [
   ['before the review has run', () => git('git commit -m x', { stages: {}, branch: 'feature/a' }), 'deny'],
   ['after a failed review', () => git('git commit -m x', { stages: { review: { status: 'done', verdict: 'fail' } }, branch: 'feature/a' }), 'deny'],
   ['while the review is out of date', () => git('git commit -m x', { stages: { review: { status: 'stale' } }, branch: 'feature/a' }), 'deny'],
-  ['after the review passed, on a task branch', () => git('git commit -m "Add the usage page"', passed()), 'pass'],
+  ['after the review passed, on a task branch: still the run script\'s, not the orchestrator\'s', () => git('git commit -m "Add the usage page"', passed()), 'deny'],
   ['on main', () => git('git commit -m x', passed('main')), 'deny'],
   ['on master', () => git('git commit -m x', passed('master')), 'deny'],
   ['when the branch cannot be read', () => git('git commit -m x', passed(null)), 'deny'],
@@ -174,7 +174,7 @@ const COMMIT = [
   ['chained after another command', () => git('git add docs && git commit -m x', { stages: {}, branch: 'feature/a' }), 'deny'],
   ['a merge counts as a commit', () => git('git merge other', { stages: {}, branch: 'feature/a' }), 'deny'],
   ['a cherry-pick counts as a commit', () => git('git cherry-pick abc123', { stages: {}, branch: 'feature/a' }), 'deny'],
-  ['git add is not a commit', () => git('git add docs/usage.md', { stages: {}, branch: 'feature/a' }), 'pass'],
+  ['git add is the run script\'s during a run', () => git('git add docs/usage.md', { stages: {}, branch: 'feature/a' }), 'deny'],
   ['searching the log for the word commit is not a commit', () => git('git log --grep commit', { stages: {}, branch: 'main' }), 'pass'],
   ['a role outside any run', () => git('git commit -m x', null, 'doc-pair:writer', null), 'deny'],
   ['a role during a run before the review', () => git('git commit -m x', { stages: {}, branch: 'feature/a' }, 'doc-pair:writer'), 'deny'],
@@ -194,11 +194,10 @@ test('T-hook: the hook reads the run record and the branch itself', () => {
   const hook = (command) => spawnSync(process.execPath, [path.join(p.pack, 'hooks/policy.mjs')], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }), cwd: p.proj, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: p.proj } }).stdout;
   fs.writeFileSync(path.join(p.proj, '.git/HEAD'), 'ref: refs/heads/feature/MT-1-pages\n');
   p.ok('start'); p.stage('draft', DRAFT); skipApi(p);
-  assert.match(hook('git commit -m x'), /No commit until stage \\"review\\" of a run has passed/);
+  assert.match(hook('git commit -m x'), /commit only through the run script[^\n]*refuses until stage \\"review\\" has passed/);
   p.stage('review', PASS);
-  assert.equal(hook('git commit -m x'), '');
-  fs.writeFileSync(path.join(p.proj, '.git/HEAD'), 'ref: refs/heads/main\n');
-  assert.match(hook('git commit -m x'), /No commit on \\"main\\"/);
+  // After the review too: during a run the commit is the run script's, which reads the same record and branch.
+  assert.match(hook('git commit -m x'), /commit only through the run script/);
   fs.writeFileSync(path.join(p.dir(), 'run.json'), 'not json');
   assert.match(hook('git status'), /The policy hook failed, so it blocks the call/);
 });

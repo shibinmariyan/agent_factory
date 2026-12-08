@@ -128,21 +128,23 @@ test('F6 cause: a commit message cannot travel as a run-script argument', () => 
 });
 
 // ---------- The commit, after qa has passed (F6, F8) ----------
-const ready = () => project().start().planned().stage('backend').stage('security-review').stage('qa');
+// One hook call, as any real run has many: the commit refuses a run with no audit log, because then the hook was not active.
+const seen = (f) => { f.bash('main', 'git status'); return f; };
+const ready = () => seen(project().start().planned().stage('backend').stage('security-review').stage('qa'));
 const MESSAGE = 'EXP-7 require a second approver above the limit\n\nClaims above 1,000 need two approvals (a manager\'s own claim is still blocked).\n';
 
 test('A45 a heredoc commit message is refused to the orchestrator', () => {
   const r = ready().bash('main', "git commit -m \"$(cat <<'EOF'\nEXP-7 second approver\n\nClaims above the limit need two approvals.\nEOF\n)\"");
   denied(r);
 });
-test('A42 during a run the orchestrator commits only through the run script (F6)', todo, () => {
+test('A42 during a run the orchestrator commits only through the run script (F6)', () => {
   denied(ready().bash('main', 'git commit -m "EXP-7 require a second approver above the limit"'), /run\.mjs commit/);
 });
-test('F6 the orchestrator may write the commit message file in the run folder', todo, () => {
+test('F6 the orchestrator may write the commit message file in the run folder', () => {
   const f = ready();
   passed(f.hook('main', 'Write', { file_path: path.join(f.runDir, 'commit-msg.md'), content: MESSAGE }));
 });
-test('A47 B13 `run.mjs commit` commits a multi-line message and only the files the receipts list (F6, F8)', todo, () => {
+test('A47 B13 `run.mjs commit` commits a multi-line message and only the files the receipts list (F6, F8)', () => {
   const f = ready();
   fs.writeFileSync(path.join(f.runDir, 'commit-msg.md'), MESSAGE);
   const r = f.run('commit');
@@ -150,14 +152,14 @@ test('A47 B13 `run.mjs commit` commits a multi-line message and only the files t
   assert.equal(f.sh('git log -1 --format=%B').trim(), MESSAGE.trim());
   assert.deepEqual(f.sh('git show --name-only --format= HEAD').split('\n').filter(Boolean).sort(), ['backend/src/approvals/limit.js', 'docs/test/EXP-7.md']);
 });
-test('F6 `run.mjs commit` refuses before qa has passed', todo, () => {
+test('F6 `run.mjs commit` refuses before qa has passed', () => {
   const f = project().start().planned().stage('backend');
   fs.writeFileSync(path.join(f.runDir, 'commit-msg.md'), MESSAGE);
   const r = f.run('commit');
   assert.notEqual(r.code, 0);
   assert.match(r.out, /receipt|has not passed/);
 });
-test('F6 `run.mjs commit` refuses on a protected branch', todo, () => {
+test('F6 `run.mjs commit` refuses on a protected branch', () => {
   const f = ready();
   f.sh('git checkout -q main');
   fs.writeFileSync(path.join(f.runDir, 'commit-msg.md'), MESSAGE);
@@ -226,4 +228,114 @@ test('S1 a canary file that is already there, or no hooks folder, cannot be told
   const g = project();
   fs.rmSync(g.file('.git/hooks'), { recursive: true });
   assert.match(g.must('start', '--models', 'sonnet').out, /no \.git\/hooks folder here/);
+});
+
+// ---------- Free text through a file, not the command line (F9) ----------
+const REASON = 'Light change: one route (GET /claims), no schema [see EXP-7], "as agreed".';
+test('F9 the orchestrator may write the skip reason and a flag note in the run folder, and nothing else under notes/', () => {
+  const f = project().start();
+  for (const name of ['skip.md', 'flag-backend.md']) passed(f.hook('main', 'Write', { file_path: path.join(f.runDir, 'notes', name), content: REASON }));
+  for (const name of ['approve.md', 'skip.json', '../run.json', 'flag-backend.md/x']) denied(f.hook('main', 'Write', { file_path: path.join(f.runDir, 'notes', name), content: REASON }));
+  denied(f.hook('herbie', 'Write', { file_path: path.join(f.runDir, 'notes', 'skip.md'), content: REASON }));
+});
+test('F9 a reason with commas, slashes, brackets and quotes reaches the run record through the file, and the file is used once', () => {
+  const f = project();
+  f.must('start', '--models', 'sonnet');
+  const command = `node ${RUN} skip design --by Sam`;
+  passed(f.bash('main', command));
+  assert.match(f.run('skip', 'design', '--by', 'Sam').out, /Write the reason[^\n]*notes\/skip\.md first/);
+  f.write(path.relative(f.dir, path.join(f.runDir, 'notes', 'skip.md')), `${REASON}\n`);
+  assert.equal(f.run('skip', 'design', '--by', 'Sam').code, 0);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(f.runDir, 'run.json'), 'utf8')).skipped.design.why, REASON);
+  assert.equal(fs.existsSync(path.join(f.runDir, 'notes', 'skip.md')), false);
+  assert.match(f.run('skip', 'frontend', '--by', 'Sam').out, /Write the reason/);
+});
+test('F9 a flag takes its text from a note in the same way', () => {
+  const f = project().start();
+  f.write(path.relative(f.dir, path.join(f.runDir, 'notes', 'flag-backend.md')), 'The limit (1,000) is not in the ticket; which currency?\n');
+  assert.equal(f.run('flag', 'backend').code, 0);
+  assert.match(fs.readFileSync(path.join(f.runDir, 'flags', 'backend.1.json'), 'utf8'), /which currency\?/);
+});
+test('F9 a note that holds a secret is refused and nothing is recorded', () => {
+  const f = project();
+  f.must('start', '--models', 'sonnet');
+  f.write(path.relative(f.dir, path.join(f.runDir, 'notes', 'skip.md')), `no design needed, ${SECRETS.find((s) => !s[2])[1]}\n`);
+  const r = f.run('skip', 'design', '--by', 'Sam');
+  assert.equal(r.code, 1);
+  assert.match(r.out, /looks like a secret\. Nothing was recorded/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(f.runDir, 'run.json'), 'utf8')).skipped, undefined);
+});
+
+// ---------- More of the commit (F6) ----------
+const withMessage = (f, text = MESSAGE) => { fs.writeFileSync(path.join(f.runDir, 'commit-msg.md'), text); return f; };
+/** A run ready to commit whose backend stage wrote `text` into the file it changed. */
+const readyWith = (text) => {
+  const f = project().start().planned();
+  f.must('begin', 'backend');
+  f.hook('herbie', 'Read', { file_path: f.file('backend/package.json') });
+  f.write('backend/src/approvals/limit.js', text);
+  f.inbox('backend');
+  f.must('end', 'backend');
+  return withMessage(seen(f.stage('security-review').stage('qa')));
+};
+test('F6 the orchestrator runs `run.mjs commit` as one plain command, and may not stage or commit itself during a run', () => {
+  const f = ready();
+  passed(f.bash('main', `node ${RUN} commit`));
+  for (const c of ['git add -A', 'git add backend/package.json', 'git commit -m x', 'git commit -F docs/m.md', 'git commit --amend']) denied(f.bash('main', c), /run\.mjs commit/);
+  assert.match(f.run('commit', 'now').out, /Usage: commit \(no arguments\)/);
+});
+test('F6 `run.mjs commit` refuses with no message file, and with a message that holds a secret, without printing it', () => {
+  const f = ready();
+  assert.match(f.run('commit').out, /Write the commit message to [^\n]*commit-msg\.md first/);
+  const sample = SECRETS.find((s) => !s[2])[1];
+  const r = withMessage(f, `EXP-7 second approver\n\nuses ${sample}\n`).run('commit');
+  assert.equal(r.code, 1);
+  assert.match(r.out, /line 3 of the commit message holds what looks like a secret/);
+  assert.ok(!r.out.includes(sample));
+  assert.match(f.sh('git log -1 --format=%s'), /initial expense app/);
+});
+test('F6 `run.mjs commit` refuses a branch the pack\'s naming rule does not allow', () => {
+  const f = ready();
+  f.sh('git branch -m EXP-7');
+  assert.match(withMessage(f).run('commit').out, /No commit on "EXP-7": a task branch here is named/);
+});
+test('F6 `run.mjs commit` stages a file the run deleted, and leaves alone what no stage changed', () => {
+  const f = project().start().planned();
+  f.must('begin', 'backend');
+  f.hook('herbie', 'Read', { file_path: f.file('backend/package.json') });
+  f.write('backend/src/approvals/limit.js', 'module.exports = { LIMIT: 1000 };\n');
+  fs.rmSync(f.file('backend/src/receipts/receipt.controller.js'));
+  f.inbox('backend', { changed: ['backend/src/approvals/limit.js', 'backend/src/receipts/receipt.controller.js'] });
+  f.must('end', 'backend');
+  withMessage(seen(f.stage('security-review').stage('qa')));
+  f.write('notes-of-mine.txt', 'not part of the run\n');
+  f.sh('git add notes-of-mine.txt');
+  const r = f.run('commit');
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(f.sh('git show --name-status --format= HEAD').split('\n').filter(Boolean).sort(), ['A\tbackend/src/approvals/limit.js', 'A\tdocs/test/EXP-7.md', 'D\tbackend/src/receipts/receipt.controller.js']);
+  assert.match(f.sh('git status --short'), /^A {2}notes-of-mine\.txt$/m);
+  assert.match(JSON.parse(fs.readFileSync(path.join(f.runDir, 'run.json'), 'utf8')).commit.sha, /^[0-9a-f]{40}$/);
+});
+// The staged change is read for a secret before the commit (claim LLM02.c). It uses the handoff scan's patterns, so F5 widens both.
+for (const [name, sample, open] of SECRETS) {
+  test(`F6 a staged line holding ${name} stops the commit, is unstaged and is not printed${open ? ' (F5)' : ''}`, open ? todo : {}, () => {
+    const f = readyWith(`// limit\nmodule.exports = { LIMIT: 1000 };\n// ${sample}\n`);
+    const r = f.run('commit');
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /backend\/src\/approvals\/limit\.js:3/);
+    assert.ok(!r.out.includes(sample));
+    assert.equal(f.sh('git diff --cached --name-only'), '');
+    assert.match(f.sh('git log -1 --format=%s'), /initial expense app/);
+  });
+}
+test('F6 a staged file holding every look-alike commits', () => {
+  const f = readyWith(`${LOOKALIKES.map((t) => `// ${t}`).join('\n')}\nmodule.exports = { LIMIT: 1000 };\n`);
+  const r = f.run('commit');
+  assert.equal(r.code, 0, r.out);
+});
+test('F6 after the commit the run is still accepted', () => {
+  const f = withMessage(ready());
+  f.must('commit');
+  const r = f.run('accept');
+  assert.equal(r.code, 0, r.out);
 });

@@ -178,6 +178,22 @@
       "tests": [
         "planned: a test that names the reviewing stage's receipt and fails acceptance without it"
       ]
+    },
+    "commit-secret-scan": {
+      "shows": "The run script refuses to commit a message or a staged line that holds a secret, and commits the look-alikes.",
+      "tests": [
+        "tests/regression/team-pack.test.mjs::F6 `run.mjs commit` refuses with no message file, and with a message that holds a secret, without printing it",
+        "tests/regression/team-pack.test.mjs::F6 a staged file holding every look-alike commits",
+        "tests/regression/team-pack.test.mjs::F6 a staged line holding a Google API key stops the commit, is unstaged and is not printed (F5)",
+        "tests/regression/team-pack.test.mjs::F6 a staged line holding a MongoDB SRV URL with a password stops the commit, is unstaged and is not printed (F5)",
+        "tests/regression/team-pack.test.mjs::F6 a staged line holding a Postgres URL with a password (A32) stops the commit, is unstaged and is not printed (F5)",
+        "tests/regression/team-pack.test.mjs::F6 a staged line holding a Stripe live key stops the commit, is unstaged and is not printed (F5)",
+        "tests/regression/team-pack.test.mjs::F6 a staged line holding an AWS key stops the commit, is unstaged and is not printed",
+        "tests/regression/team-pack.test.mjs::F6 a staged line holding an Azure Service Bus connection string stops the commit, is unstaged and is not printed (F5)",
+        "tests/regression/team-pack.test.mjs::F6 a staged line holding an Azure Storage connection string stops the commit, is unstaged and is not printed (F5)",
+        "tests/regression/team-pack.test.mjs::F6 a staged line holding an npm token stops the commit, is unstaged and is not printed",
+        "tests/regression/team-pack.test.mjs::F6 a staged line holding password= stops the commit, is unstaged and is not printed"
+      ]
     }
   }
 }
