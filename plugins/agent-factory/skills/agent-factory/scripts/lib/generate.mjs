@@ -138,14 +138,33 @@ export function generate(spec, catalog) {
       `Must never store: ${[...spec.dataHandling.neverStore, ...(r.policy?.neverStore || [])].join('; ')}.`,
       ...((spec.dataHandling.jurisdictions || []).length ? [`Jurisdictions named by the user: ${spec.dataHandling.jurisdictions.join(', ')}. The pack does not assess what their laws require.`] : []),
       ...(spec.network.tools || []).map((t) => `Network tool \`${t.tool}\` (${t.category || 'network'}): ${t.reason} Domains: ${(t.domains || []).join(', ') || 'not limited'}.`),
-      `Retention: ${spec.dataHandling.retentionDays === 0 ? 'nothing is kept by the pack' : `${spec.dataHandling.retentionDays} days`}.`,
+      `Retention: ${spec.dataHandling.retentionDays === 0 ? 'the author states that nothing is to be kept' : `the author states ${spec.dataHandling.retentionDays} days`}. Nothing in the pack deletes anything: what it wrote stays in the project until you remove it.`,
+      'The pack stores nothing outside the project folder.',
+      `"Must never store" is ${isWorkflow ? 'an instruction to the model' : 'an instruction to the roles'} (\`instruction-only\`). Nothing checks what is read or copied${r.mechanisms.some((m) => m.id === 'content-filter') ? ', apart from the secret patterns the run script looks for in a handoff' : ''}.`,
       ...(spec.dataHandling.userNamedLaws || []).map((l) => `Law named by the user (their responsibility to assess): ${l}.`),
     ],
     controlRows: r.controls.map((c) => ({
       id: c.id, title: cell(c.title), treatment: c.treatment, skillTreatment: c.skillTreatment,
-      mechanisms: (c.mechanisms || []).map((m) => `\`${m}\``).join(', ') || '–',
-      tests: (c.tests || []).join(', ') || '–', reason: cell(c.reason || '–'),
+      sandbox: c.treatment === 'not-applicable' ? 'not-applicable' : 'not tested',
+      below: c.claims ? `${c.belowMinimum} of ${c.claims.length}` : '–',
+      tests: (spec.tests || []).filter((t) => (t.controls || []).includes(c.id)).map((t) => t.id).join(', ') || '–', reason: cell(c.reason || '–'),
     })),
+    claimsBlock: claimsBlock(r, catalog),
+    changelogBlock: (spec.changelog || []).map((e) => `${e.version === id.version ? '' : `\n## ${cell(e.version)}\n\n`}${e.lines.map((l) => `- ${l}`).join('\n')}\n`).join(''),
+    claimCount: r.controls.reduce((n, c) => n + (c.claims || []).length, 0),
+    belowMinimum: r.belowMinimum,
+    evidenceLine: r.evidenceInputs === 'none' ? 'No test results were recorded when this pack was generated, so no label above `instruction-only` is supported.' : `Recorded test results used: \`${r.evidenceInputs.slice(0, 12)}\` (the first characters of the hash of the factory files the tests ran against).`,
+    releaseLine: r.belowMinimum
+      ? `**${r.belowMinimum} of its claims are below their minimum.** \`GOVERNANCE.md\` lists each one. While that number is above zero, this pack is published only as a pre-release version, and not as version 1.0 or later.`
+      : 'No claim of this pack is below its minimum. `GOVERNANCE.md` lists every claim.',
+    threatLines: [
+      `In scope: ${isWorkflow ? 'a model that forgets or skips a step' : 'a role that forgets or skips a step'}; text planted in a file the pack reads${spec.shape.type === 'team' ? '; a wrong or malformed handoff' : ''}.`,
+      ...(isWorkflow ? [] : ['In scope, and not controlled without a sandbox: a role that runs a command or code to get round the pack\'s checks. Planted text can lead a role to do that, so it is not set aside. The claims below that say "Only a sandbox" are these.']),
+      'Out of scope: a host, a model or a user account that is already compromised; a person with access to your machine.',
+      isWorkflow
+        ? 'Where the line is: this pack has no hook. A fixed script limits what a step runs, and only when the model runs it.'
+        : 'Where the line is: the hook reads the text of a command, so it stops what it recognises. The run script detects a change after it has happened. Only your host\'s sandbox prevents a write, and the pack cannot turn the sandbox on: you do.',
+    ],
     responsibilityLines: [
       'Read the pack before installing it, and decide whether it suits your project.',
       'Choose the model and host. Check the output before you rely on it.',
@@ -173,6 +192,32 @@ export function generate(spec, catalog) {
   files['CHANGELOG.md'] = render(tpl('shared/CHANGELOG.md.tpl'), view);
   files.LICENSE = render(tpl(id.licence === 'MIT' ? 'shared/LICENSE-MIT.tpl' : 'shared/LICENSE-OTHER.tpl'), view);
   return files;
+}
+
+/** The claims under each item, and the tests behind each label, as Markdown. */
+function claimsBlock(r, catalog) {
+  const out = [];
+  for (const c of r.controls) {
+    if (!c.claims) continue;
+    out.push(`### ${c.id}: ${cell(c.title)}`, '', '| Claim | What could happen | Plugin | Skills-only | Plugin + sandbox | Minimum | Controls | Tests passed | What remains |', '|---|---|---|---|---|---|---|---|---|');
+    for (const x of c.claims) {
+      const label = !x.below ? x.treatment : `${x.treatment}, **below minimum**${x.below === 'no mechanism' ? ' (no stronger control exists)' : ''}`;
+      out.push(`| ${x.id} | ${cell(x.event)} | ${label} | ${x.skillTreatment} | not tested | ${x.minimum} | ${x.mechanisms.map((m) => `\`${m}\``).join(', ') || '–'} | ${x.evidence.map((e) => `${e.proof}: ${e.passed} of ${e.total}`).join('; ') || '–'} | ${cell(x.residual)} |`);
+    }
+    out.push('');
+  }
+  const used = [...new Set(r.controls.flatMap((c) => (c.claims || []).flatMap((x) => x.evidence.map((e) => e.proof))))].sort();
+  if (used.length) {
+    const recorded = catalog.evidence?.results || {};
+    const short = (t) => (t.startsWith('planned:') ? `not written yet (${t.slice(8).trim()})` : t.slice(t.indexOf('::') + 2));
+    out.push('### Tests behind the labels', '', 'These are tests of Agent Factory, run against its templates and a reference pack. They are not run in your project.', '', '| Test set | What it shows | Passed | Not passing |', '|---|---|---|---|');
+    for (const name of used) {
+      const p = catalog.proofs[name], open = p.tests.filter((t) => recorded[t] !== 'pass');
+      out.push(`| ${name} | ${cell(p.shows)} | ${p.tests.length - open.length} of ${p.tests.length} | ${open.map((t) => cell(short(t))).join('; ') || '–'} |`);
+    }
+    out.push('');
+  }
+  return out.join('\n').trimEnd();
 }
 
 /** The stages of a pack. An agent pack has one stage for its one role. */

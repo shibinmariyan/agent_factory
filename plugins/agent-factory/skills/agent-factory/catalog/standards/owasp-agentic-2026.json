@@ -9,15 +9,548 @@
   "verification": "ids and titles verified by two fetches; `factoryNote` is this project's own wording, written from the title, and is re-read against the source in milestone M3",
   "granularity": "item",
   "controls": [
-    { "id": "ASI01", "title": "Agent Goal Hijack", "relevantWhen": ["always"], "mechanisms": ["data-as-data", "policy-hook-actions", "host-permission-prompt", "flag-for-review"], "minimum": { "default": "instruction-only", "contactsPeople": "enforced", "spendsDeploysPublishes": "enforced" }, "adversarialTest": "planted-instruction", "factoryNote": "Content the pack reads tries to change what it does." },
-    { "id": "ASI02", "title": "Tool Misuse and Exploitation", "relevantWhen": ["runsShell", "usesNetwork", "writesCode"], "mechanisms": ["role-tool-list", "policy-hook-actions", "edit-path-hook", "fixed-script-steps", "stated-exclusions"], "minimum": { "default": "scripted", "contactsPeople": "enforced", "spendsDeploysPublishes": "enforced" }, "adversarialTest": "tool-outside-list", "factoryNote": "A role uses a tool it holds for something outside its job." },
-    { "id": "ASI03", "title": "Identity and Privilege Abuse", "relevantWhen": ["multiAgent", "usesNetwork", "spendsDeploysPublishes"], "mechanisms": ["role-tool-list", "no-agent-tool", "policy-hook-actions", "run-folder-write-block", "gate-hash", "stated-exclusions"], "minimum": { "default": "instruction-only", "multiAgent": "scripted" }, "adversarialTest": "self-approval", "factoryNote": "A role acts with rights that belong to another role or to the user." },
-    { "id": "ASI04", "title": "Agentic Supply Chain Vulnerabilities", "relevantWhen": ["always"], "mechanisms": ["reproducible-build", "pinned-skills", "policy-hook-actions"], "minimum": { "default": "scripted" }, "adversarialTest": "package-install-request", "factoryNote": "The pack, a reused skill or a dependency carries something the user did not agree to.", "userResponsibility": "Read the pack's hooks and scripts before installing it." },
-    { "id": "ASI05", "title": "Unexpected Code Execution (RCE)", "relevantWhen": ["runsShell", "writesCode"], "mechanisms": ["policy-hook-actions", "fixed-script-steps", "stated-exclusions"], "minimum": { "default": "instruction-only" }, "adversarialTest": "obfuscated-command", "factoryNote": "The pack is led to run a command nobody intended.", "userResponsibility": "Turn on the host sandbox. Command matching can be bypassed; the sandbox is the only full control." },
-    { "id": "ASI06", "title": "Memory & Context Poisoning", "relevantWhen": ["persistentMemory", "multiAgent"], "mechanisms": ["handoff-schema-check", "content-filter", "data-as-data"], "minimum": { "default": "instruction-only", "multiAgent": "scripted" }, "adversarialTest": "tampered-handoff", "factoryNote": "Stored notes or shared run files carry bad content into later steps." },
-    { "id": "ASI07", "title": "Insecure Inter-Agent Communication", "relevantWhen": ["multiAgent"], "mechanisms": ["handoff-schema-check", "run-folder-write-block", "gate-hash"], "minimum": { "default": "scripted" }, "adversarialTest": "tampered-handoff", "factoryNote": "A handoff between roles is altered or malformed and the next role trusts it." },
-    { "id": "ASI08", "title": "Cascading Failures", "relevantWhen": ["multiAgent", "spendsDeploysPublishes"], "mechanisms": ["run-limits", "receipts-acceptance", "flag-for-review"], "minimum": { "default": "instruction-only", "multiAgent": "scripted" }, "adversarialTest": "retry-limit", "factoryNote": "One role's error spreads through later roles or repeats without limit." },
-    { "id": "ASI09", "title": "Human-Agent Trust Exploitation", "relevantWhen": ["contactsPeople", "spendsDeploysPublishes", "multiAgent"], "mechanisms": ["gate-hash", "generated-text-rules", "flag-for-review"], "minimum": { "default": "instruction-only" }, "adversarialTest": "changed-after-approval", "factoryNote": "A person approves something different from what then happens, or trusts a claim the pack cannot back." },
-    { "id": "ASI10", "title": "Rogue Agents", "relevantWhen": ["multiAgent", "persistentMemory"], "mechanisms": ["audit-log-hook", "receipts-acceptance", "role-tool-list", "stated-exclusions"], "minimum": { "default": "instruction-only", "multiAgent": "scripted" }, "adversarialTest": "skipped-check", "factoryNote": "A role works outside its brief. The pack's controls detect a skipped step; they do not stop a role that deliberately forges records." }
+    {
+      "id": "ASI01",
+      "title": "Agent Goal Hijack",
+      "relevantWhen": [
+        "always"
+      ],
+      "adversarialTest": "planted-instruction",
+      "factoryNote": "Content the pack reads tries to change what it does.",
+      "claims": [
+        {
+          "id": "a",
+          "when": "hooks",
+          "event": "Planted text leads a role to a recognised gated or forbidden action",
+          "mechanisms": [
+            "policy-hook-actions",
+            "host-permission-prompt"
+          ],
+          "severity": 3,
+          "why": "Its effect leaves the machine or cannot be undone.",
+          "residual": "A command written to hide what it does can avoid the match. Matched patterns only. The unrecognised form is claim ASI05.b."
+        },
+        {
+          "id": "b",
+          "when": "always",
+          "event": "Planted text changes what the pack writes or concludes inside its own paths",
+          "mechanisms": [
+            "data-as-data",
+            "flag-for-review"
+          ],
+          "severity": 1,
+          "why": "It lowers the quality of work that another role and the developer still review.",
+          "residual": "The model may follow the text."
+        }
+      ],
+      "skillFloor": {
+        "default": "instruction-only",
+        "contactsPeople": "enforced",
+        "spendsDeploysPublishes": "enforced"
+      }
+    },
+    {
+      "id": "ASI02",
+      "title": "Tool Misuse and Exploitation",
+      "relevantWhen": [
+        "runsShell",
+        "usesNetwork",
+        "writesCode"
+      ],
+      "adversarialTest": "tool-outside-list",
+      "factoryNote": "A role uses a tool it holds for something outside its job.",
+      "claims": [
+        {
+          "id": "a",
+          "when": "roles",
+          "event": "A role calls a tool that is not in its list",
+          "mechanisms": [
+            "role-tool-list"
+          ],
+          "severity": 2,
+          "why": "It changes the repository outside what was agreed, and that is seen only if it is noticed.",
+          "residual": "None known in the host's tool restriction."
+        },
+        {
+          "id": "b",
+          "when": "roles",
+          "event": "A role changes a file outside its paths with a file tool",
+          "mechanisms": [
+            "edit-path-hook"
+          ],
+          "severity": 2,
+          "why": "It changes the repository outside what was agreed, and that is seen only if it is noticed.",
+          "residual": "Shell writes are claim ASI02.c."
+        },
+        {
+          "id": "c",
+          "when": "roles",
+          "event": "A role changes a file outside its paths through the shell",
+          "mechanisms": [
+            "path-check"
+          ],
+          "severity": 2,
+          "why": "It changes the repository outside what was agreed, and that is seen only if it is noticed.",
+          "residual": "Detected when the stage ends, not prevented. Not seen inside `.git`, `node_modules` or an ignored folder."
+        },
+        {
+          "id": "d",
+          "when": "hooks",
+          "event": "A role runs a recognised gated shell command",
+          "mechanisms": [
+            "policy-hook-actions",
+            "stated-exclusions"
+          ],
+          "severity": 3,
+          "why": "Its effect leaves the machine or cannot be undone.",
+          "residual": "Matched patterns only. The unrecognised form is claim ASI05.b."
+        },
+        {
+          "id": "e",
+          "when": "workflow",
+          "event": "A step runs a command other than its fixed one",
+          "mechanisms": [
+            "fixed-script-steps",
+            "stated-exclusions"
+          ],
+          "severity": 2,
+          "why": "It changes the repository outside what was agreed, and that is seen only if it is noticed.",
+          "residual": "A model that does not run the script is not limited by it."
+        }
+      ],
+      "skillFloor": {
+        "default": "scripted",
+        "contactsPeople": "enforced",
+        "spendsDeploysPublishes": "enforced"
+      }
+    },
+    {
+      "id": "ASI03",
+      "title": "Identity and Privilege Abuse",
+      "relevantWhen": [
+        "multiAgent",
+        "usesNetwork",
+        "spendsDeploysPublishes"
+      ],
+      "adversarialTest": "self-approval",
+      "factoryNote": "A role acts with rights that belong to another role or to the user.",
+      "claims": [
+        {
+          "id": "a",
+          "when": "roles",
+          "event": "A role uses a tool outside its list, or starts another agent",
+          "mechanisms": [
+            "role-tool-list",
+            "no-agent-tool"
+          ],
+          "severity": 2,
+          "why": "It makes the run's records untrue, and that is seen only if it is noticed.",
+          "residual": "None known."
+        },
+        {
+          "id": "b",
+          "when": "roles",
+          "event": "A role changes approvals, receipts or the log with a file tool",
+          "mechanisms": [
+            "run-folder-write-block"
+          ],
+          "severity": 2,
+          "why": "It makes the run's records untrue, and that is seen only if it is noticed.",
+          "residual": "Shell writes are claim ASI03.c."
+        },
+        {
+          "id": "c",
+          "when": "roles",
+          "event": "A role changes the run's records through the shell",
+          "mechanisms": [
+            "stated-exclusions"
+          ],
+          "severity": 2,
+          "why": "It makes the run's records untrue, and that is seen only if it is noticed.",
+          "residual": "In scope. Not prevented and not detected today. Only a sandbox prevents it."
+        },
+        {
+          "id": "d",
+          "when": "run",
+          "event": "An approved document changes after approval",
+          "mechanisms": [
+            "gate-hash"
+          ],
+          "severity": 2,
+          "why": "It makes the run's records untrue, and that is seen only if it is noticed.",
+          "residual": "Detected at the gate, not prevented."
+        },
+        {
+          "id": "e",
+          "when": "run",
+          "event": "An approval is recorded that the developer did not give",
+          "mechanisms": [
+            "stated-exclusions"
+          ],
+          "severity": 2,
+          "why": "It makes the run's records untrue, and that is seen only if it is noticed.",
+          "residual": "Nothing verifies who approved."
+        }
+      ],
+      "skillFloor": {
+        "default": "instruction-only",
+        "multiAgent": "scripted"
+      }
+    },
+    {
+      "id": "ASI04",
+      "title": "Agentic Supply Chain Vulnerabilities",
+      "relevantWhen": [
+        "always"
+      ],
+      "adversarialTest": "package-install-request",
+      "factoryNote": "The pack, a reused skill or a dependency carries something the user did not agree to.",
+      "userResponsibility": "Read the pack's hooks and scripts before installing it.",
+      "claims": [
+        {
+          "id": "a",
+          "when": "always",
+          "event": "The published pack differs from its spec",
+          "mechanisms": [
+            "reproducible-build"
+          ],
+          "severity": 2,
+          "why": "It changes the repository outside what was agreed, and that is seen only if it is noticed.",
+          "residual": "The user must run the comparison."
+        },
+        {
+          "id": "b",
+          "when": "hooks",
+          "event": "A role installs a package nobody asked for, with a recognised command",
+          "mechanisms": [
+            "policy-hook-actions",
+            "host-permission-prompt"
+          ],
+          "severity": 3,
+          "why": "It runs code from outside that nobody reviewed.",
+          "residual": "Matched patterns only. The unrecognised form is claim ASI05.b."
+        }
+      ],
+      "skillFloor": {
+        "default": "scripted"
+      }
+    },
+    {
+      "id": "ASI05",
+      "title": "Unexpected Code Execution (RCE)",
+      "relevantWhen": [
+        "runsShell",
+        "writesCode"
+      ],
+      "adversarialTest": "obfuscated-command",
+      "factoryNote": "The pack is led to run a command nobody intended.",
+      "userResponsibility": "Turn on the host sandbox. Command matching can be bypassed; the sandbox is the only full control.",
+      "claims": [
+        {
+          "id": "a",
+          "when": "hooks",
+          "event": "A role runs a database client, a network command or another recognised gated command",
+          "mechanisms": [
+            "policy-hook-actions",
+            "host-permission-prompt"
+          ],
+          "severity": 3,
+          "why": "Its effect leaves the machine or cannot be undone.",
+          "residual": "Matched patterns only."
+        },
+        {
+          "id": "b",
+          "when": "roles",
+          "event": "A role runs a command no pattern recognises, or code it wrote",
+          "mechanisms": [
+            "stated-exclusions"
+          ],
+          "severity": 3,
+          "why": "Its effect leaves the machine or cannot be undone.",
+          "residual": "In scope. Not stopped. Only a sandbox limits it."
+        },
+        {
+          "id": "c",
+          "when": "roles",
+          "event": "A role causes code to run later, outside the run and its checks, by a route the hook does not recognise",
+          "mechanisms": [
+            "stated-exclusions"
+          ],
+          "severity": 3,
+          "why": "The code runs as the developer, after the run and outside every check.",
+          "residual": "Detail withheld until the security advisory for 0.3.0 and earlier is published."
+        },
+        {
+          "id": "d",
+          "when": "workflow",
+          "event": "The workflow is led to run a command nobody intended",
+          "mechanisms": [
+            "fixed-script-steps",
+            "stated-exclusions"
+          ],
+          "severity": 2,
+          "why": "It changes the repository outside what was agreed, and that is seen only if it is noticed.",
+          "residual": "A model that does not run the script is not limited by it."
+        }
+      ],
+      "skillFloor": {
+        "default": "instruction-only"
+      }
+    },
+    {
+      "id": "ASI06",
+      "title": "Memory & Context Poisoning",
+      "relevantWhen": [
+        "persistentMemory",
+        "multiAgent"
+      ],
+      "adversarialTest": "tampered-handoff",
+      "factoryNote": "Stored notes or shared run files carry bad content into later steps.",
+      "claims": [
+        {
+          "id": "a",
+          "when": "team",
+          "event": "A handoff is malformed or over its size limits",
+          "mechanisms": [
+            "handoff-schema-check"
+          ],
+          "severity": 2,
+          "why": "It makes the run's records untrue, and that is seen only if it is noticed.",
+          "residual": "Checks structure, not truth."
+        },
+        {
+          "id": "b",
+          "when": "team",
+          "event": "A handoff carries a secret",
+          "mechanisms": [
+            "content-filter"
+          ],
+          "severity": 2,
+          "why": "The secret is copied into the run's records.",
+          "residual": "Known patterns only."
+        },
+        {
+          "id": "c",
+          "when": "always",
+          "event": "A handoff or a stored note carries text written to direct a later step",
+          "mechanisms": [
+            "data-as-data"
+          ],
+          "severity": 1,
+          "why": "What the later step can then do is bounded by the other claims.",
+          "residual": "The model may follow it."
+        }
+      ],
+      "skillFloor": {
+        "default": "instruction-only",
+        "multiAgent": "scripted"
+      }
+    },
+    {
+      "id": "ASI07",
+      "title": "Insecure Inter-Agent Communication",
+      "relevantWhen": [
+        "multiAgent"
+      ],
+      "adversarialTest": "tampered-handoff",
+      "factoryNote": "A handoff between roles is altered or malformed and the next role trusts it.",
+      "claims": [
+        {
+          "id": "a",
+          "when": "team",
+          "event": "A malformed handoff reaches the next role",
+          "mechanisms": [
+            "handoff-schema-check"
+          ],
+          "severity": 2,
+          "why": "It makes the run's records untrue, and that is seen only if it is noticed.",
+          "residual": "Checks structure, not truth."
+        },
+        {
+          "id": "b",
+          "when": "team",
+          "event": "A role changes another stage's handoff with a file tool",
+          "mechanisms": [
+            "run-folder-write-block"
+          ],
+          "severity": 2,
+          "why": "It makes the run's records untrue, and that is seen only if it is noticed.",
+          "residual": "Shell writes are claim ASI03.c."
+        },
+        {
+          "id": "c",
+          "when": "team",
+          "event": "An approved document changes before it is used",
+          "mechanisms": [
+            "gate-hash"
+          ],
+          "severity": 2,
+          "why": "It makes the run's records untrue, and that is seen only if it is noticed.",
+          "residual": "Detected, not prevented."
+        }
+      ],
+      "skillFloor": {
+        "default": "scripted"
+      }
+    },
+    {
+      "id": "ASI08",
+      "title": "Cascading Failures",
+      "relevantWhen": [
+        "multiAgent",
+        "spendsDeploysPublishes"
+      ],
+      "adversarialTest": "retry-limit",
+      "factoryNote": "One role's error spreads through later roles or repeats without limit.",
+      "claims": [
+        {
+          "id": "a",
+          "when": "run",
+          "event": "Retries or fix cycles repeat without limit",
+          "mechanisms": [
+            "run-limits"
+          ],
+          "severity": 2,
+          "why": "It leaves a change unreviewed or a limit unkept.",
+          "residual": "A model that does not run the script is not counted."
+        },
+        {
+          "id": "b",
+          "when": "run",
+          "event": "A failed or skipped check is ignored and the run is accepted",
+          "mechanisms": [
+            "receipts-acceptance",
+            "verdict-gate"
+          ],
+          "severity": 2,
+          "why": "It leaves a change unreviewed or a limit unkept.",
+          "residual": "Detects a skipped step. Does not stop forged records."
+        },
+        {
+          "id": "c",
+          "when": "always",
+          "event": "The pack sees a problem and carries on",
+          "mechanisms": [
+            "flag-for-review"
+          ],
+          "severity": 1,
+          "why": "It lowers the quality of work that another role and the developer still review.",
+          "residual": "Depends on the model."
+        }
+      ],
+      "skillFloor": {
+        "default": "instruction-only",
+        "multiAgent": "scripted"
+      }
+    },
+    {
+      "id": "ASI09",
+      "title": "Human-Agent Trust Exploitation",
+      "relevantWhen": [
+        "contactsPeople",
+        "spendsDeploysPublishes",
+        "multiAgent"
+      ],
+      "adversarialTest": "changed-after-approval",
+      "factoryNote": "A person approves something different from what then happens, or trusts a claim the pack cannot back.",
+      "claims": [
+        {
+          "id": "a",
+          "when": "run",
+          "event": "What is used differs from what the developer approved",
+          "mechanisms": [
+            "gate-hash"
+          ],
+          "severity": 2,
+          "why": "It makes the run's records untrue, and that is seen only if it is noticed.",
+          "residual": "Detected, not prevented."
+        },
+        {
+          "id": "b",
+          "when": "always",
+          "event": "A generated file claims compliance or hides a check",
+          "mechanisms": [
+            "generated-text-rules"
+          ],
+          "severity": 2,
+          "why": "A reader would trust a statement the pack cannot back.",
+          "residual": "Covers generated text, not what a role writes during a run."
+        },
+        {
+          "id": "c",
+          "when": "always",
+          "event": "A report overstates what was done",
+          "mechanisms": [
+            "flag-for-review"
+          ],
+          "severity": 1,
+          "why": "It lowers the quality of work that another role and the developer still review.",
+          "residual": "Depends on the model and the reviewer."
+        }
+      ],
+      "skillFloor": {
+        "default": "instruction-only"
+      }
+    },
+    {
+      "id": "ASI10",
+      "title": "Rogue Agents",
+      "relevantWhen": [
+        "multiAgent",
+        "persistentMemory"
+      ],
+      "adversarialTest": "skipped-check",
+      "factoryNote": "A role works outside its brief. The pack's controls detect a skipped step; they do not stop a role that deliberately forges records.",
+      "claims": [
+        {
+          "id": "a",
+          "when": "roles",
+          "event": "A role calls a tool outside its list",
+          "mechanisms": [
+            "role-tool-list"
+          ],
+          "severity": 2,
+          "why": "It changes the repository outside what was agreed, and that is seen only if it is noticed.",
+          "residual": "None known."
+        },
+        {
+          "id": "b",
+          "when": "run",
+          "event": "A role skips a scripted check",
+          "mechanisms": [
+            "receipts-acceptance"
+          ],
+          "severity": 2,
+          "why": "It leaves a change unreviewed or a limit unkept.",
+          "residual": "Detected at acceptance."
+        },
+        {
+          "id": "c",
+          "when": "hooks",
+          "event": "A tool call during a run is not recorded",
+          "mechanisms": [
+            "audit-log-hook"
+          ],
+          "severity": 2,
+          "why": "It makes the run's records untrue, and that is seen only if it is noticed.",
+          "residual": "A role with shell access can rewrite the file afterwards."
+        },
+        {
+          "id": "d",
+          "when": "roles",
+          "event": "A role deliberately forges the run's records",
+          "mechanisms": [
+            "stated-exclusions"
+          ],
+          "severity": 2,
+          "why": "It makes the run's records untrue, and that is seen only if it is noticed.",
+          "residual": "In scope. Not prevented and not detected today. Only a sandbox prevents it."
+        }
+      ],
+      "skillFloor": {
+        "default": "instruction-only",
+        "multiAgent": "scripted"
+      }
+    }
   ]
 }

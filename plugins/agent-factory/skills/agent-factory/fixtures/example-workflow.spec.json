@@ -2,7 +2,7 @@
   "specVersion": "1",
   "identity": {
     "name": "todo-report",
-    "version": "0.1.0",
+    "version": "0.1.0-pre.1",
     "description": "Lists the TODO and FIXME notes left in a project's tracked files and groups them into a short report. Use when the user asks what unfinished work is marked in the code.",
     "owner": "Example Owner",
     "licence": "MIT"

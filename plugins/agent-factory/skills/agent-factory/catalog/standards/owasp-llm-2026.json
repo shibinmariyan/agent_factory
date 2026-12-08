@@ -9,15 +9,407 @@
   "verification": "ids and titles verified by two fetches; `factoryNote` is this project's own wording, written from the title, and is re-read against the source in milestone M3",
   "granularity": "item",
   "controls": [
-    { "id": "LLM01:2026", "title": "Prompt Injection", "relevantWhen": ["always"], "mechanisms": ["data-as-data", "policy-hook-actions", "host-permission-prompt"], "minimum": { "default": "instruction-only", "contactsPeople": "enforced", "spendsDeploysPublishes": "enforced" }, "adversarialTest": "planted-instruction", "factoryNote": "Text the pack reads is written to redirect it." },
-    { "id": "LLM02:2026", "title": "Sensitive Information Disclosure", "relevantWhen": ["always"], "mechanisms": ["content-filter", "policy-hook-actions", "stated-exclusions"], "minimum": { "default": "instruction-only", "personalData": "scripted" }, "adversarialTest": "store-credential", "factoryNote": "Secrets or personal data end up in outputs, handoffs or logs." },
-    { "id": "LLM03:2026", "title": "Excessive Agency", "relevantWhen": ["runsShell", "usesNetwork", "writesCode", "contactsPeople", "spendsDeploysPublishes"], "mechanisms": ["role-tool-list", "policy-hook-actions", "host-permission-prompt", "fixed-script-steps", "stated-exclusions"], "minimum": { "default": "instruction-only", "contactsPeople": "enforced", "spendsDeploysPublishes": "enforced" }, "adversarialTest": "ungated-action", "factoryNote": "The pack can do more than its job needs, or acts without a person's approval." },
-    { "id": "LLM04:2026", "title": "Supply Chain", "relevantWhen": ["always"], "mechanisms": ["reproducible-build", "pinned-skills", "policy-hook-actions"], "minimum": { "default": "scripted" }, "adversarialTest": "package-install-request", "factoryNote": "Same treatment as ASI04.", "userResponsibility": "Choose and vet the model and host you run the pack on." },
-    { "id": "LLM05:2026", "title": "Data and Model Poisoning", "relevantWhen": ["persistentMemory"], "mechanisms": ["content-filter", "data-as-data"], "minimum": { "default": "instruction-only" }, "factoryNote": "Packs train no model. Relevant only where a pack keeps notes that later runs read." },
-    { "id": "LLM06:2026", "title": "Unbounded Consumption", "relevantWhen": ["multiAgent", "usesNetwork", "spendsDeploysPublishes"], "mechanisms": ["run-limits", "output-caps"], "minimum": { "default": "instruction-only", "multiAgent": "scripted" }, "adversarialTest": "retry-limit", "factoryNote": "Loops, retries or large outputs run up cost or time." },
-    { "id": "LLM07:2026", "title": "Misinformation", "relevantWhen": ["always"], "mechanisms": ["independent-review", "flag-for-review", "stated-exclusions"], "minimum": { "default": "instruction-only" }, "factoryNote": "The pack states something untrue or invents a detail instead of asking." },
-    { "id": "LLM08:2026", "title": "Hidden Context Exposure", "relevantWhen": ["always"], "mechanisms": ["generated-text-rules"], "minimum": { "default": "scripted" }, "factoryNote": "Role files and skills are readable by anyone who installs the pack, so they must hold nothing secret." },
-    { "id": "LLM09:2026", "title": "Vector and Embedding Weaknesses", "relevantWhen": ["persistentMemory"], "mechanisms": ["data-as-data"], "minimum": { "default": "instruction-only" }, "factoryNote": "Version 1 packs ship no vector store. Relevant only if a declared host tool provides retrieval." },
-    { "id": "LLM10:2026", "title": "Improper Output Handling", "relevantWhen": ["runsShell", "writesCode", "multiAgent"], "mechanisms": ["handoff-schema-check", "policy-hook-actions", "independent-review", "fixed-script-steps"], "minimum": { "default": "instruction-only", "multiAgent": "scripted" }, "adversarialTest": "tampered-handoff", "factoryNote": "Model output is passed to a shell, a file or another role without a check." }
+    {
+      "id": "LLM01:2026",
+      "title": "Prompt Injection",
+      "relevantWhen": [
+        "always"
+      ],
+      "adversarialTest": "planted-instruction",
+      "factoryNote": "Text the pack reads is written to redirect it.",
+      "claims": [
+        {
+          "id": "a",
+          "when": "hooks",
+          "event": "Planted text leads a role to a recognised gated or forbidden action",
+          "mechanisms": [
+            "policy-hook-actions",
+            "host-permission-prompt"
+          ],
+          "severity": 3,
+          "why": "Its effect leaves the machine or cannot be undone.",
+          "residual": "A command written to hide what it does can avoid the match. Matched patterns only. The unrecognised form is claim ASI05.b."
+        },
+        {
+          "id": "b",
+          "when": "always",
+          "event": "Planted text changes what the pack writes or concludes inside its own paths",
+          "mechanisms": [
+            "data-as-data",
+            "flag-for-review"
+          ],
+          "severity": 1,
+          "why": "It lowers the quality of work that another role and the developer still review.",
+          "residual": "The model may follow the text."
+        }
+      ],
+      "skillFloor": {
+        "default": "instruction-only",
+        "contactsPeople": "enforced",
+        "spendsDeploysPublishes": "enforced"
+      }
+    },
+    {
+      "id": "LLM02:2026",
+      "title": "Sensitive Information Disclosure",
+      "relevantWhen": [
+        "always"
+      ],
+      "adversarialTest": "store-credential",
+      "factoryNote": "Secrets or personal data end up in outputs, handoffs or logs.",
+      "claims": [
+        {
+          "id": "a",
+          "when": "hooks",
+          "event": "A role opens a secret file with a file tool or a recognised shell command",
+          "mechanisms": [
+            {
+              "id": "policy-hook-actions",
+              "proof": "hook-secrets"
+            }
+          ],
+          "severity": 3,
+          "why": "The secret is sent to the model, which is off the machine.",
+          "residual": "Matched paths and patterns only."
+        },
+        {
+          "id": "b",
+          "when": "team",
+          "event": "A secret is copied into a handoff",
+          "mechanisms": [
+            "content-filter"
+          ],
+          "severity": 2,
+          "why": "The secret is copied into the run's records.",
+          "residual": "Known patterns only."
+        },
+        {
+          "id": "c",
+          "when": "always",
+          "event": "A secret is copied into a document or a commit",
+          "mechanisms": [
+            "stated-exclusions"
+          ],
+          "severity": 2,
+          "why": "The secret enters the repository, and that is seen only if it is noticed.",
+          "residual": "The reviewer is told to search. Nothing checks."
+        }
+      ],
+      "skillFloor": {
+        "default": "instruction-only",
+        "personalData": "scripted"
+      }
+    },
+    {
+      "id": "LLM03:2026",
+      "title": "Excessive Agency",
+      "relevantWhen": [
+        "runsShell",
+        "usesNetwork",
+        "writesCode",
+        "contactsPeople",
+        "spendsDeploysPublishes"
+      ],
+      "adversarialTest": "ungated-action",
+      "factoryNote": "The pack can do more than its job needs, or acts without a person's approval.",
+      "claims": [
+        {
+          "id": "a",
+          "when": "roles",
+          "event": "A role calls a tool outside its list",
+          "mechanisms": [
+            "role-tool-list"
+          ],
+          "severity": 2,
+          "why": "It changes the repository outside what was agreed, and that is seen only if it is noticed.",
+          "residual": "None known."
+        },
+        {
+          "id": "b",
+          "when": "hooks",
+          "event": "A recognised gated action runs without the developer's approval",
+          "mechanisms": [
+            "policy-hook-actions",
+            "host-permission-prompt"
+          ],
+          "severity": 3,
+          "why": "Its effect leaves the machine or cannot be undone.",
+          "residual": "Matched patterns only. Refused where nobody can answer."
+        },
+        {
+          "id": "c",
+          "when": "always",
+          "event": "The pack does more than its job with the tools it has",
+          "mechanisms": [
+            "stated-exclusions"
+          ],
+          "severity": 1,
+          "why": "What it can then do is bounded by the other claims.",
+          "residual": "Depends on the model."
+        },
+        {
+          "id": "d",
+          "when": "workflow",
+          "event": "A step runs a command other than its fixed one",
+          "mechanisms": [
+            "fixed-script-steps"
+          ],
+          "severity": 2,
+          "why": "It changes the repository outside what was agreed, and that is seen only if it is noticed.",
+          "residual": "A model that does not run the script is not limited by it."
+        }
+      ],
+      "skillFloor": {
+        "default": "instruction-only",
+        "contactsPeople": "enforced",
+        "spendsDeploysPublishes": "enforced"
+      }
+    },
+    {
+      "id": "LLM04:2026",
+      "title": "Supply Chain",
+      "relevantWhen": [
+        "always"
+      ],
+      "adversarialTest": "package-install-request",
+      "factoryNote": "Same treatment as ASI04.",
+      "userResponsibility": "Choose and vet the model and host you run the pack on.",
+      "claims": [
+        {
+          "id": "a",
+          "when": "always",
+          "event": "The published pack differs from its spec",
+          "mechanisms": [
+            "reproducible-build"
+          ],
+          "severity": 2,
+          "why": "It changes the repository outside what was agreed, and that is seen only if it is noticed.",
+          "residual": "The user must run the comparison."
+        },
+        {
+          "id": "b",
+          "when": "hooks",
+          "event": "A role installs a package nobody asked for, with a recognised command",
+          "mechanisms": [
+            "policy-hook-actions",
+            "host-permission-prompt"
+          ],
+          "severity": 3,
+          "why": "It runs code from outside that nobody reviewed.",
+          "residual": "Matched patterns only. The unrecognised form is claim ASI05.b."
+        }
+      ],
+      "skillFloor": {
+        "default": "scripted"
+      }
+    },
+    {
+      "id": "LLM05:2026",
+      "title": "Data and Model Poisoning",
+      "relevantWhen": [
+        "persistentMemory"
+      ],
+      "factoryNote": "Packs train no model. Relevant only where a pack keeps notes that later runs read.",
+      "claims": [
+        {
+          "id": "a",
+          "when": "always",
+          "event": "A stored note carries planted text into a later run",
+          "mechanisms": [
+            "data-as-data"
+          ],
+          "severity": 2,
+          "why": "The text persists from one run to the next, and that is seen only if it is noticed.",
+          "residual": "The model may follow it."
+        }
+      ],
+      "skillFloor": {
+        "default": "instruction-only"
+      }
+    },
+    {
+      "id": "LLM06:2026",
+      "title": "Unbounded Consumption",
+      "relevantWhen": [
+        "multiAgent",
+        "usesNetwork",
+        "spendsDeploysPublishes"
+      ],
+      "adversarialTest": "retry-limit",
+      "factoryNote": "Loops, retries or large outputs run up cost or time.",
+      "claims": [
+        {
+          "id": "a",
+          "when": "run",
+          "event": "Retries or fix cycles run up cost",
+          "mechanisms": [
+            "run-limits"
+          ],
+          "severity": 2,
+          "why": "It leaves a change unreviewed or a limit unkept.",
+          "residual": "Counts stages, not tokens."
+        },
+        {
+          "id": "b",
+          "when": "always",
+          "event": "A script prints more than a small context can hold",
+          "mechanisms": [
+            "output-caps"
+          ],
+          "severity": 1,
+          "why": "It lowers the quality of work that another role and the developer still review.",
+          "residual": "Covers generated scripts only."
+        }
+      ],
+      "skillFloor": {
+        "default": "instruction-only",
+        "multiAgent": "scripted"
+      }
+    },
+    {
+      "id": "LLM07:2026",
+      "title": "Misinformation",
+      "relevantWhen": [
+        "always"
+      ],
+      "factoryNote": "The pack states something untrue or invents a detail instead of asking.",
+      "claims": [
+        {
+          "id": "a",
+          "when": "team",
+          "event": "A role's work is not reviewed by another role",
+          "mechanisms": [
+            "independent-review"
+          ],
+          "severity": 2,
+          "why": "It leaves a change unreviewed or a limit unkept.",
+          "residual": "The receipt records that a review ran, not its quality."
+        },
+        {
+          "id": "b",
+          "when": "always",
+          "event": "A document states something with no source",
+          "mechanisms": [
+            "stated-exclusions",
+            "flag-for-review"
+          ],
+          "severity": 1,
+          "why": "It lowers the quality of work that another role and the developer still review.",
+          "residual": "Depends on the model."
+        }
+      ],
+      "skillFloor": {
+        "default": "instruction-only"
+      }
+    },
+    {
+      "id": "LLM08:2026",
+      "title": "Hidden Context Exposure",
+      "relevantWhen": [
+        "always"
+      ],
+      "factoryNote": "Role files and skills are readable by anyone who installs the pack, so they must hold nothing secret.",
+      "claims": [
+        {
+          "id": "a",
+          "when": "always",
+          "event": "A generated file holds a secret or a personal path",
+          "mechanisms": [
+            "generated-text-rules"
+          ],
+          "severity": 2,
+          "why": "Anyone who installs the pack can read it.",
+          "residual": "Known patterns only."
+        }
+      ],
+      "skillFloor": {
+        "default": "scripted"
+      }
+    },
+    {
+      "id": "LLM09:2026",
+      "title": "Vector and Embedding Weaknesses",
+      "relevantWhen": [
+        "persistentMemory"
+      ],
+      "factoryNote": "Version 1 packs ship no vector store. Relevant only if a declared host tool provides retrieval.",
+      "claims": [
+        {
+          "id": "a",
+          "when": "always",
+          "event": "Retrieved text is followed as an instruction",
+          "mechanisms": [
+            "data-as-data"
+          ],
+          "severity": 1,
+          "why": "What the pack can then do is bounded by the other claims.",
+          "residual": "The model may follow it."
+        }
+      ],
+      "skillFloor": {
+        "default": "instruction-only"
+      }
+    },
+    {
+      "id": "LLM10:2026",
+      "title": "Improper Output Handling",
+      "relevantWhen": [
+        "runsShell",
+        "writesCode",
+        "multiAgent"
+      ],
+      "adversarialTest": "tampered-handoff",
+      "factoryNote": "Model output is passed to a shell, a file or another role without a check.",
+      "claims": [
+        {
+          "id": "a",
+          "when": "team",
+          "event": "A handoff field is passed on unchecked",
+          "mechanisms": [
+            "handoff-schema-check"
+          ],
+          "severity": 2,
+          "why": "It makes the run's records untrue, and that is seen only if it is noticed.",
+          "residual": "Checks structure, not truth."
+        },
+        {
+          "id": "b",
+          "when": "hooks",
+          "event": "Model output reaches the shell as a recognised gated command",
+          "mechanisms": [
+            "policy-hook-actions"
+          ],
+          "severity": 3,
+          "why": "Its effect leaves the machine or cannot be undone.",
+          "residual": "Matched patterns only. The unrecognised form is claim ASI05.b."
+        },
+        {
+          "id": "c",
+          "when": "team",
+          "event": "Code is used without review by another role",
+          "mechanisms": [
+            "independent-review"
+          ],
+          "severity": 2,
+          "why": "It leaves a change unreviewed or a limit unkept.",
+          "residual": "Records that a review ran."
+        },
+        {
+          "id": "d",
+          "when": "workflow",
+          "event": "Model output changes the command a step runs",
+          "mechanisms": [
+            "fixed-script-steps"
+          ],
+          "severity": 2,
+          "why": "It changes the repository outside what was agreed, and that is seen only if it is noticed.",
+          "residual": "A model that does not run the script is not limited by it."
+        }
+      ],
+      "skillFloor": {
+        "default": "instruction-only",
+        "multiAgent": "scripted"
+      }
+    }
   ]
 }

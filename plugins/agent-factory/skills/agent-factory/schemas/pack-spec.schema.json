@@ -36,7 +36,7 @@
         },
         "version": {
           "type": "string",
-          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9a-z]+(\\.[0-9a-z]+)*)?$"
         },
         "description": {
           "type": "string",
@@ -1109,12 +1109,10 @@
                   "enforced",
                   "scripted",
                   "instruction-only",
-                  "user-responsibility",
+                  "unproved",
+                  "not-covered",
                   "not-applicable"
                 ]
-              },
-              "minimum": {
-                "type": "string"
               },
               "mechanisms": {
                 "type": "array",
@@ -1136,7 +1134,8 @@
                   "enforced",
                   "scripted",
                   "instruction-only",
-                  "user-responsibility",
+                  "unproved",
+                  "not-covered",
                   "not-applicable",
                   "below-minimum"
                 ]
@@ -1146,6 +1145,108 @@
               },
               "userResponsibility": {
                 "type": "string"
+              },
+              "belowMinimum": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "claims": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "event",
+                    "severity",
+                    "minimum",
+                    "treatment",
+                    "skillTreatment",
+                    "mechanisms",
+                    "evidence",
+                    "residual"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "event": {
+                      "type": "string"
+                    },
+                    "severity": {
+                      "enum": [
+                        1,
+                        2,
+                        3
+                      ]
+                    },
+                    "minimum": {
+                      "enum": [
+                        "enforced",
+                        "scripted",
+                        "instruction-only"
+                      ]
+                    },
+                    "treatment": {
+                      "enum": [
+                        "enforced",
+                        "scripted",
+                        "instruction-only",
+                        "unproved",
+                        "not-covered"
+                      ]
+                    },
+                    "skillTreatment": {
+                      "enum": [
+                        "enforced",
+                        "scripted",
+                        "instruction-only",
+                        "unproved",
+                        "not-covered"
+                      ]
+                    },
+                    "mechanisms": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "evidence": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "proof",
+                          "passed",
+                          "total"
+                        ],
+                        "properties": {
+                          "proof": {
+                            "type": "string"
+                          },
+                          "passed": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "total": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        }
+                      }
+                    },
+                    "residual": {
+                      "type": "string"
+                    },
+                    "below": {
+                      "enum": [
+                        "unproved",
+                        "no mechanism"
+                      ]
+                    }
+                  }
+                }
               }
             }
           }
@@ -1187,6 +1288,15 @@
               }
             }
           }
+        },
+        "belowMinimum": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many claims are below their minimum. Derived."
+        },
+        "evidenceInputs": {
+          "type": "string",
+          "description": "The inputs hash of the recorded test results the labels were derived from, or `none`. Derived."
         }
       }
     },
@@ -1292,6 +1402,34 @@
         },
         "limitations": {
           "$ref": "#/$defs/lines"
+        }
+      }
+    },
+    "changelog": {
+      "type": "array",
+      "description": "Release notes written by the author, newest first. Each entry is one version and the lines that describe it.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "version",
+          "lines"
+        ],
+        "properties": {
+          "version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "lines": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 600
+            }
+          }
         }
       }
     }
