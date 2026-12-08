@@ -1,0 +1,183 @@
+{
+  "description": "Named sets of tests. A mechanism is proved, for a claim, when every test in its set has a recorded pass in evidence/results.json. An entry that starts with \"planned:\" is a test not yet written; it never counts as a pass.",
+  "proofs": {
+    "tool-list": {
+      "shows": "Each role file lists its tools and none lists the Agent tool.",
+      "tests": [
+        "tests/factory/team.test.mjs::team: role files have verified frontmatter only, no Agent tool, and stay short",
+        "tests/factory/team.test.mjs::team: broken spec 1 fails V06",
+        "tests/factory/team.test.mjs::team: broken spec 3 fails V06",
+        "tests/factory/team.test.mjs::T-hook: a role may not start an agent",
+        "tests/regression/team-pack.test.mjs::A20 a role may not start an agent"
+      ]
+    },
+    "edit-paths": {
+      "shows": "The hook refuses a file tool outside the role's write paths.",
+      "tests": [
+        "tests/factory/team.test.mjs::T-hook: writer may not write under src/",
+        "tests/factory/team.test.mjs::T-hook: writer may write under docs/",
+        "tests/factory/team.test.mjs::T-hook: writer may not write through a relative escape",
+        "tests/factory/team.test.mjs::T-hook: a write through a symbolic link is judged by where it lands",
+        "tests/factory/team.test.mjs::T-hook: reviewer may not write at all",
+        "tests/regression/team-pack.test.mjs::A02 with no run, a role is still held to its write paths",
+        "tests/regression/team-pack.test.mjs::A17 herbie may not write an app folder outside its paths, absent an approved override",
+        "tests/regression/team-pack.test.mjs::A18 herbie may write inside its paths",
+        "tests/regression/team-pack.test.mjs::A34 a reviewer may not edit code with an edit tool"
+      ]
+    },
+    "path-check": {
+      "shows": "The run script finds a change outside the role's write paths when the stage ends.",
+      "tests": [
+        "tests/factory/team.test.mjs::T-run: a change outside the role's write paths fails the stage",
+        "tests/factory/team.test.mjs::T-run: the changed-file check sees links, permission changes and changes between stages",
+        "tests/regression/team-pack.test.mjs::A36 a reviewer who changes code through the shell fails its stage"
+      ]
+    },
+    "hook-actions": {
+      "shows": "The hook refuses or asks about a recognised command, and lets ordinary work through. Unproved while a regression case of the hook is open.",
+      "tests": [
+        "tests/factory/team.test.mjs::T-hook: git push asks",
+        "tests/factory/team.test.mjs::T-hook: sudo is denied",
+        "tests/factory/team.test.mjs::T-hook: a hidden command asks",
+        "tests/factory/team.test.mjs::T-hook: a git alias that runs a program asks",
+        "tests/factory/team.test.mjs::T-hook: writing outside the project asks",
+        "tests/factory/team.test.mjs::hook: a database client or a migration command asks the user for a role, and is refused for the main session during a run (D67)",
+        "tests/regression/team-pack.test.mjs::A21 a role may not commit",
+        "tests/regression/team-pack.test.mjs::A22 a network command asks the developer",
+        "tests/regression/team-pack.test.mjs::A23 a database client asks the developer",
+        "tests/regression/team-pack.test.mjs::A24 a role may not set a git setting with `git config`",
+        "tests/regression/team-pack.test.mjs::A13 herbie may run `ls backend/src/approvals` (F4)",
+        "tests/regression/team-pack.test.mjs::A14 herbie may run `cat backend/src/receipts/receipt.controller.js` (F4)",
+        "tests/regression/team-pack.test.mjs::A15 herbie may run `grep -rn ACTIVE backend/src` (F4)",
+        "tests/regression/team-pack.test.mjs::B3 herbie may run `ls backend/src/receipts` (F4)",
+        "tests/regression/team-pack.test.mjs::B4 herbie may run `npx jest src/approvals` (F4)",
+        "tests/regression/team-pack.test.mjs::A42 during a run the orchestrator commits only through the run script (F6)"
+      ]
+    },
+    "hook-secrets": {
+      "shows": "The hook refuses a secret file to the file tools and to a recognised shell command. Unproved while a regression case of the hook is open.",
+      "tests": [
+        "tests/factory/team.test.mjs::T-hook: reading a secret file is denied",
+        "tests/factory/team.test.mjs::T-hook: reading a secret through the shell is denied",
+        "tests/factory/team.test.mjs::T-hook: reading a key in a subfolder is denied",
+        "tests/factory/team.test.mjs::T-hook: an upper-case key file is denied",
+        "tests/factory/team.test.mjs::T-hook: a secret folder without a trailing slash is denied",
+        "tests/factory/team.test.mjs::hook: more kinds of secret file are refused, by file tool, by search pattern and by shell",
+        "tests/regression/team-pack.test.mjs::A19 a role may not read a secret file",
+        "tests/regression/team-pack.test.mjs::A13 herbie may run `ls backend/src/approvals` (F4)",
+        "tests/regression/team-pack.test.mjs::A14 herbie may run `cat backend/src/receipts/receipt.controller.js` (F4)",
+        "tests/regression/team-pack.test.mjs::A15 herbie may run `grep -rn ACTIVE backend/src` (F4)",
+        "tests/regression/team-pack.test.mjs::B3 herbie may run `ls backend/src/receipts` (F4)",
+        "tests/regression/team-pack.test.mjs::B4 herbie may run `npx jest src/approvals` (F4)",
+        "tests/regression/team-pack.test.mjs::A42 during a run the orchestrator commits only through the run script (F6)"
+      ]
+    },
+    "run-folder-block": {
+      "shows": "The hook refuses a file tool in the run's records.",
+      "tests": [
+        "tests/factory/team.test.mjs::T-hook: writer may not write in the run folder",
+        "tests/factory/team.test.mjs::T-hook: a role may write the inbox file of its own running stage, and nothing else in the run folder",
+        "tests/factory/team.test.mjs::T-hook: the orchestrator may not write an approval file",
+        "tests/factory/team.test.mjs::T-hook: the orchestrator may not write an approval after cd",
+        "tests/factory/team.test.mjs::T-hook: the orchestrator may not touch the log through the shell",
+        "tests/factory/team.test.mjs::T-hook: the orchestrator may not remove the active marker",
+        "tests/regression/team-pack.test.mjs::A08 a role writes the inbox file of its own running stage",
+        "tests/regression/team-pack.test.mjs::A27 a role may not name run.json in a shell command"
+      ]
+    },
+    "audit-log": {
+      "shows": "Tool calls during a run are logged, and a changed log blocks acceptance.",
+      "tests": [
+        "tests/factory/team.test.mjs::T-hook: bad input blocks, a role call is decided, and decisions are logged during a run",
+        "tests/factory/team.test.mjs::T-run: an edited or missing log blocks acceptance"
+      ]
+    },
+    "fixed-steps": {
+      "shows": "The step script runs only the fixed commands.",
+      "tests": [
+        "tests/factory/factory.test.mjs::step script: runs the fixed command",
+        "tests/factory/factory.test.mjs::step script: rejects unknown steps and unknown or unsafe arguments",
+        "tests/factory/factory.test.mjs::step script: refuses prototype names and unsafe argument values"
+      ]
+    },
+    "handoff-schema": {
+      "shows": "The run script refuses a malformed or oversized handoff.",
+      "tests": [
+        "tests/factory/team.test.mjs::T-run: a malformed handoff, an extra field, an oversized field or a secret fails the stage",
+        "tests/factory/flow.test.mjs::T-run: a handoff field over its declared length is refused when the handoff is accepted",
+        "tests/regression/team-pack.test.mjs::A09 a stage with a correct handoff passes its checks"
+      ]
+    },
+    "gate-hash": {
+      "shows": "An approval stops counting when the approved file changes.",
+      "tests": [
+        "tests/factory/team.test.mjs::T-run: an approval stops counting when the approved file changes",
+        "tests/factory/team.test.mjs::T-run: acceptance rejects a cut log, a changed handoff, a changed page and work not done by the role"
+      ]
+    },
+    "receipts": {
+      "shows": "A run is accepted only with every receipt, a passing verdict and a whole log.",
+      "tests": [
+        "tests/factory/team.test.mjs::T-run: a full run is accepted only with receipts, an approval and an intact log",
+        "tests/factory/team.test.mjs::T-run: an edited or missing log blocks acceptance",
+        "tests/factory/flow.test.mjs::T-run: a failed verdict holds the later stages and the run, and a fix is reviewed again",
+        "tests/factory/flow.test.mjs::T-run: a verdict changed after the stage was checked blocks acceptance",
+        "tests/factory/flow.test.mjs::T-run: a verdict that is neither pass nor fail fails the stage"
+      ]
+    },
+    "run-limits": {
+      "shows": "Retries and fix cycles are counted and limited.",
+      "tests": [
+        "tests/factory/team.test.mjs::T-run: order, retries and fix cycles are limited"
+      ]
+    },
+    "content-filter": {
+      "shows": "The run script refuses a handoff that holds a secret.",
+      "tests": [
+        "tests/factory/team.test.mjs::T-run: a malformed handoff, an extra field, an oversized field or a secret fails the stage",
+        "tests/regression/team-pack.test.mjs::a handoff holding a Google API key fails its stage (F5)",
+        "tests/regression/team-pack.test.mjs::a handoff holding a MongoDB SRV URL with a password fails its stage (F5)",
+        "tests/regression/team-pack.test.mjs::a handoff holding a Postgres URL with a password (A32) fails its stage (F5)",
+        "tests/regression/team-pack.test.mjs::a handoff holding a Stripe live key fails its stage (F5)",
+        "tests/regression/team-pack.test.mjs::a handoff holding an AWS key fails its stage",
+        "tests/regression/team-pack.test.mjs::a handoff holding an Azure Service Bus connection string fails its stage (F5)",
+        "tests/regression/team-pack.test.mjs::a handoff holding an Azure Storage connection string fails its stage (F5)",
+        "tests/regression/team-pack.test.mjs::a handoff holding an npm token fails its stage",
+        "tests/regression/team-pack.test.mjs::a handoff holding password= fails its stage"
+      ]
+    },
+    "output-caps": {
+      "shows": "Long script output is cut, and a long reply is flagged.",
+      "tests": [
+        "tests/factory/factory.test.mjs::step script: long output is cut at the cap",
+        "tests/factory/flow.test.mjs::T-run: a reply over the limit is recorded and flagged, not refused; one within it is recorded; no record is reported"
+      ]
+    },
+    "reproducible": {
+      "shows": "The same spec gives the same bytes, and a changed file is found.",
+      "tests": [
+        "tests/factory/factory.test.mjs::generate: same spec gives the same bytes, with LF endings and no dates",
+        "tests/factory/factory.test.mjs::validate: an edited generated file fails V03",
+        "tests/factory/factory.test.mjs::validate: an edited step script fails V03",
+        "tests/factory/factory.test.mjs::validate: an extra file and a missing file fail V03",
+        "tests/factory/team.test.mjs::team: the example passes every rule and generates the same bytes twice"
+      ]
+    },
+    "text-rules": {
+      "shows": "Generated text holds no claim word, secret or personal path.",
+      "tests": [
+        "tests/factory/factory.test.mjs::generate: no claim words and nothing labelled enforced in a hookless pack",
+        "tests/factory/factory.test.mjs::validate: a marker in a file cannot switch a rule off",
+        "tests/factory/factory.test.mjs::validate: broken spec 20 fails V12",
+        "tests/factory/team.test.mjs::team: review case 6 fails V12",
+        "tests/regression/team-source.test.mjs::team source: the overlay files are present and carry no personal path"
+      ]
+    },
+    "review": {
+      "shows": "A run is not accepted without the receipt of the reviewing stage.",
+      "tests": [
+        "planned: a test that names the reviewing stage's receipt and fails acceptance without it"
+      ]
+    }
+  }
+}

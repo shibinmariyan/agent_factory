@@ -17,7 +17,8 @@
       ],
       "what": "Each role file lists its tools. The host removes every other tool.",
       "evidence": "01-research 2.1",
-      "deterministicTest": "V06"
+      "deterministicTest": "V06",
+      "proof": "tool-list"
     },
     {
       "id": "no-agent-tool",
@@ -29,7 +30,8 @@
       ],
       "what": "No role lists the Agent tool, so roles cannot start subagents.",
       "evidence": "01-research 2.1",
-      "deterministicTest": "V06"
+      "deterministicTest": "V06",
+      "proof": "tool-list"
     },
     {
       "id": "policy-hook-actions",
@@ -38,7 +40,8 @@
       "needsHooks": true,
       "what": "A PreToolUse hook classifies each tool call into action categories and denies forbidden ones. Matched patterns only: an obfuscated shell command can avoid the match.",
       "evidence": "02-design 3 (experiment)",
-      "deterministicTest": "T-hook"
+      "deterministicTest": "T-hook",
+      "proof": "hook-actions"
     },
     {
       "id": "host-permission-prompt",
@@ -47,7 +50,8 @@
       "needsHooks": true,
       "what": "For a gated category the hook returns `ask`, so the host shows its own permission prompt. In a non-interactive run this is a denial.",
       "evidence": "permissionDecision values verified; prompt behaviour for subagents to be tested in M2",
-      "deterministicTest": "T-hook"
+      "deterministicTest": "T-hook",
+      "proof": "hook-actions"
     },
     {
       "id": "edit-path-hook",
@@ -60,7 +64,8 @@
       ],
       "what": "The hook denies the host's file-edit tools outside the role's write paths. Shell writes are not covered.",
       "evidence": "02-design 3 (experiment: tool_input.file_path and agent_type seen)",
-      "deterministicTest": "T-hook"
+      "deterministicTest": "T-hook",
+      "proof": "edit-paths"
     },
     {
       "id": "run-folder-write-block",
@@ -68,7 +73,8 @@
       "skill": "absent",
       "needsHooks": true,
       "what": "The hook denies the host's file-edit tools inside approvals, receipts and log folders. Shell writes are not covered.",
-      "deterministicTest": "T-hook"
+      "deterministicTest": "T-hook",
+      "proof": "run-folder-block"
     },
     {
       "id": "audit-log-hook",
@@ -76,7 +82,8 @@
       "skill": "absent",
       "needsHooks": true,
       "what": "The hook appends one hash-chained entry per tool call during a run. A role with shell access can rewrite the file.",
-      "deterministicTest": "T-hook"
+      "deterministicTest": "T-hook",
+      "proof": "audit-log"
     },
     {
       "id": "fixed-script-steps",
@@ -86,7 +93,8 @@
         "workflow"
       ],
       "what": "Deterministic steps are fixed commands inside generated scripts, so the model does not compose them.",
-      "deterministicTest": "V09"
+      "deterministicTest": "V09",
+      "proof": "fixed-steps"
     },
     {
       "id": "path-check",
@@ -98,7 +106,8 @@
       ],
       "what": "A script snapshots the tree before and after a role step and compares changed files with the role's write paths.",
       "needsRun": true,
-      "deterministicTest": "T-run"
+      "deterministicTest": "T-run",
+      "proof": "path-check"
     },
     {
       "id": "handoff-schema-check",
@@ -109,7 +118,8 @@
       ],
       "what": "A script checks every handoff file against its declared fields and size limits.",
       "needsRun": true,
-      "deterministicTest": "T-run"
+      "deterministicTest": "T-run",
+      "proof": "handoff-schema"
     },
     {
       "id": "gate-hash",
@@ -117,7 +127,8 @@
       "skill": "scripted",
       "what": "An approval records the hash of what was approved. The gate script rejects it if the artifact changed.",
       "needsRun": true,
-      "deterministicTest": "T-run"
+      "deterministicTest": "T-run",
+      "proof": "gate-hash"
     },
     {
       "id": "receipts-acceptance",
@@ -125,7 +136,8 @@
       "skill": "scripted",
       "what": "Each scripted check leaves a receipt. The acceptance script refuses to finish a run with a missing receipt. Detects a skipped step; does not prevent one.",
       "needsRun": true,
-      "deterministicTest": "T-run"
+      "deterministicTest": "T-run",
+      "proof": "receipts"
     },
     {
       "id": "run-limits",
@@ -133,7 +145,8 @@
       "skill": "scripted",
       "what": "The run script counts retries and fix cycles and refuses to start another past the limit.",
       "needsRun": true,
-      "deterministicTest": "T-run"
+      "deterministicTest": "T-run",
+      "proof": "run-limits"
     },
     {
       "id": "verdict-gate",
@@ -146,7 +159,8 @@
       "what": "The run script reads the verdict a reviewing stage wrote. Later stages do not start, and the run is not accepted, until it is `pass`. When a stage is done again, the stages after it are out of date and must run again. The script does not judge how thorough a review was.",
       "needsRun": true,
       "needsVerdict": true,
-      "deterministicTest": "T-run"
+      "deterministicTest": "T-run",
+      "proof": "receipts"
     },
     {
       "id": "planned-skips",
@@ -191,28 +205,32 @@
       "skill": "scripted",
       "what": "A script scans handoffs, logs and outputs for secret patterns.",
       "needsRun": true,
-      "deterministicTest": "T-run"
+      "deterministicTest": "T-run",
+      "proof": "content-filter"
     },
     {
       "id": "output-caps",
       "full": "scripted",
       "skill": "scripted",
       "what": "Generated scripts cap, filter and truncate their own output.",
-      "deterministicTest": "T-step-caps"
+      "deterministicTest": "T-step-caps",
+      "proof": "output-caps"
     },
     {
       "id": "reproducible-build",
       "full": "scripted",
       "skill": "scripted",
       "what": "The pack regenerates byte for byte from its spec, so a user can compare published files with the spec.",
-      "deterministicTest": "V03"
+      "deterministicTest": "V03",
+      "proof": "reproducible"
     },
     {
       "id": "generated-text-rules",
       "full": "scripted",
       "skill": "scripted",
       "what": "The validator rejects secrets, personal paths, compliance claims and skip-the-check instructions in generated text.",
-      "deterministicTest": "V12"
+      "deterministicTest": "V12",
+      "proof": "text-rules"
     },
     {
       "id": "pinned-skills",
@@ -229,7 +247,8 @@
         "team"
       ],
       "what": "Work is reviewed by a role other than its author. In the full variant the reviewer is a separate read-only subagent and a receipt records the review. In a skill variant one model plays both parts.",
-      "needsRun": true
+      "needsRun": true,
+      "proof": "review"
     },
     {
       "id": "checklist-skill",

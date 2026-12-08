@@ -160,6 +160,55 @@ function roleRules(spec, catalog, err) {
   }
 }
 
+/** Why a version may not be released with this many claims below their minimum, or null when it may. */
+export function releaseProblem(version, belowMinimum) {
+  if (!belowMinimum) return null;
+  if (!version.includes('-')) return `Version ${version} is a stable version. While a claim is below its minimum, publish only a pre-release, for example ${version}-pre.1.`;
+  if (Number(version.split('.')[0]) >= 1) return `Version ${version} is 1.0 or later. No such version is published while a claim is below its minimum.`;
+  return null;
+}
+
+/** Catalog rules. V22: every source is one https URL with no spaces. V23: every claim is complete and every proof is real. */
+export function catalogProblems(catalog) {
+  const out = [];
+  const one = (where, url) => { if (typeof url !== 'string' || !/^https:\/\/[^\s/]+\.[^\s]+$/.test(url)) out.push({ rule: 'V22', message: `${where}: the source must be one https URL with no spaces, and it is "${url}"` }); };
+  for (const std of catalog.standards) {
+    if ('url' in std) one(`standard ${std.id}`, std.url);
+    for (const c of std.controls) if ('url' in c) one(`control ${c.id}`, c.url);
+  }
+  for (const c of catalog.citedOnly || []) one(`cited source "${c.name}"`, c.url);
+
+  const bad = (message) => out.push({ rule: 'V23', message });
+  const mech = new Map(catalog.mechanisms.map((m) => [m.id, m]));
+  const proofs = catalog.proofs || {}, recorded = catalog.evidence?.results || {};
+  const text = (v) => typeof v === 'string' && v.trim().length > 0;
+  for (const std of catalog.standards) for (const c of std.controls) {
+    if (!Array.isArray(c.claims) || !c.claims.length) { bad(`${c.id}: it has no claims`); continue; }
+    if (new Set(c.claims.map((x) => x.id)).size !== c.claims.length) bad(`${c.id}: claim ids must be unique`);
+    for (const x of c.claims) {
+      const at = `${c.id}.${x.id}`;
+      for (const k of ['event', 'why', 'residual']) if (!text(x[k])) bad(`${at}: \`${k}\` is empty`);
+      if (![1, 2, 3].includes(x.severity)) bad(`${at}: the severity must be 1, 2 or 3`);
+      if (!['always', 'hooks', 'roles', 'team', 'workflow', 'run'].includes(x.when)) bad(`${at}: unknown \`when\` "${x.when}"`);
+      if (!Array.isArray(x.mechanisms) || !x.mechanisms.length) { bad(`${at}: it names no mechanism`); continue; }
+      for (const m of x.mechanisms) {
+        const id = typeof m === 'string' ? m : m.id, known = mech.get(id);
+        if (!known) { bad(`${at}: unknown mechanism "${id}"`); continue; }
+        const proof = typeof m === 'string' ? known.proof : m.proof;
+        // A label above `instruction-only` rests on tests. An instruction rests on nothing a test can show.
+        if (known.full !== 'instruction-only' && !proof) bad(`${at}: mechanism ${id} is labelled ${known.full} and names no test set`);
+        if (proof && !proofs[proof]) bad(`${at}: mechanism ${id} names the test set "${proof}", which does not exist`);
+      }
+    }
+  }
+  for (const [name, p] of Object.entries(proofs)) {
+    if (!text(p.shows) || !Array.isArray(p.tests) || !p.tests.length) { bad(`test set ${name}: it needs \`shows\` and at least one test`); continue; }
+    // A name that matches no recorded test would hold a label down for ever, or hide a renamed test.
+    if (catalog.evidence?.inputs) for (const t of p.tests) if (!t.startsWith('planned:') && !(t in recorded)) bad(`test set ${name}: "${t}" is not a recorded test. Rename it here, or mark it "planned:" until it is written.`);
+  }
+  return out;
+}
+
 export function validateSpec(spec, catalog) {
   const out = [];
   const err = (rule, message) => out.push({ rule, level: 'error', message });
@@ -169,6 +218,7 @@ export function validateSpec(spec, catalog) {
   for (const e of schemaErrors) err('V01', `${e.path || '(root)'}: ${e.message}`);
   if (schemaErrors.length) return out; // later rules assume a well-formed spec
 
+  for (const p of catalogProblems(catalog)) err(p.rule, `catalog: ${p.message}`);
   const { resolved, conflicts } = resolve(spec, catalog);
   const shape = spec.shape.type;
 
@@ -295,7 +345,17 @@ export function validateSpec(spec, catalog) {
   }
 
   // V02 resolved block is current
+  // V20 no stored label is stronger than the recorded test results support. Checked before V02 so that the reason is named.
+  const order = catalog.order, rank = (l) => (order.includes(l) ? order.indexOf(l) : order.length);
+  const fresh = new Map(resolved.controls.flatMap((c) => c.claims || []).map((x) => [x.id, x]));
+  for (const c of spec.resolved?.controls || []) for (const x of c.claims || []) {
+    const now = fresh.get(x.id);
+    for (const k of ['treatment', 'skillTreatment']) if (!now || rank(x[k]) < rank(now[k])) err('V20', `claim ${x.id}: the stored label "${x[k]}" is stronger than the recorded test results support${now ? ` ("${now[k]}")` : ''}. Run \`resolve --write\` again.`);
+  }
   if (spec.resolved && stable(spec.resolved) !== stable(resolved)) err('V02', 'the `resolved` block does not match what `resolve` computes now. Run `resolve --write` again.');
+  // V21 claims below their minimum. The pack is still generated; it may not be released as a stable version.
+  const low = resolved.controls.flatMap((c) => c.claims || []).filter((x) => x.below);
+  if (low.length) out.push({ rule: 'V21', level: 'warning', message: `${low.length} claim(s) are below their minimum: ${low.map((x) => `${x.id} (${x.below})`).join(', ')}. ${releaseProblem(spec.identity.version, low.length) || 'The version is a pre-release, as it must be while this number is above zero.'}` });
   return out;
 }
 

@@ -28,6 +28,12 @@ Standards used:
 | {{control}} | {{scenario}} | {{mitigation}} |
 {{/each}}
 
+**Threat model.**
+
+{{#each threatLines}}
+- {{.}}
+{{/each}}
+
 **Data handling.**
 
 {{#each dataLines}}
@@ -36,13 +42,23 @@ Standards used:
 
 ## Measure
 
-Treatment is the strongest kind of control the pack has for that item in a plugin install. The README explains the labels. Test ids starting with `V` or `T-` are checks run by Agent Factory; the others are test cases in `pack.spec.json`.
+Each item is split into claims, one for each thing that could happen. A claim's label is that of its strongest control whose tests have a recorded pass. An item's label is the weakest of its claims, so that one strong control does not stand for the whole item. The README explains the three labels. Two more words appear here: `unproved` means a control exists and its tests do not all pass yet; `not-covered` means nothing in the pack acts on that event.
 
-| Item | Title | Treatment (plugin) | Treatment (skills-only) | Controls | Tests | Note |
-|---|---|---|---|---|---|---|
+Each claim has a minimum, set from what the event costs if it happens and not from what the pack does today. An effect that leaves your machine or cannot be undone needs `enforced`. One that makes the repository or the run's records untrue, or leaves a change unreviewed, needs `scripted`. Lower quality in work that is still reviewed needs `instruction-only`.
+
+**Claims below their minimum: {{belowMinimum}} of {{claimCount}}.** {{evidenceLine}}
+
+The "plugin + sandbox" column is filled only from a recorded run with the host's sandbox on. No such run is recorded, so it reads "not tested". The other columns say what holds without the sandbox.
+
+| Item | Title | Plugin | Skills-only | Plugin + sandbox | Claims below minimum | Test cases in `pack.spec.json` | Note |
+|---|---|---|---|---|---|---|---|
 {{#each controlRows}}
-| {{id}} | {{title}} | {{treatment}} | {{skillTreatment}} | {{mechanisms}} | {{tests}} | {{reason}} |
+| {{id}} | {{title}} | {{treatment}} | {{skillTreatment}} | {{sandbox}} | {{below}} | {{tests}} | {{reason}} |
 {{/each}}
+
+The test cases in `pack.spec.json` need a live model. None counts toward a label until its result is recorded.
+
+{{claimsBlock}}
 
 ## Manage
 

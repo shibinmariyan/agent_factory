@@ -43,7 +43,7 @@ test('schema: checks types, required, enum, pattern, lengths, unknown fields', (
 test('schema: the example spec is valid, and catalog files are consistent', () => {
   assert.deepEqual(check(loadSchema(), example()), []);
   const ids = new Set(catalog.mechanisms.map((m) => m.id));
-  for (const s of catalog.standards) for (const c of s.controls) for (const m of c.mechanisms) assert.ok(ids.has(m), `${c.id} names unknown mechanism ${m}`);
+  for (const s of catalog.standards) for (const c of s.controls) for (const x of c.claims) for (const m of x.mechanisms) assert.ok(ids.has(typeof m === 'string' ? m : m.id), `${c.id}.${x.id} names unknown mechanism ${JSON.stringify(m)}`);
   assert.equal(catalog.standards.filter((s) => s.granularity === 'item').flatMap((s) => s.controls).length, 20);
 });
 
@@ -87,7 +87,7 @@ test('resolve: a workflow that contacts people falls below the enforced minimum 
   const s = example(); s.traits.contactsPeople = true;
   const r = resolve(s, catalog);
   assert.equal(r.resolved.needsHooks, true);
-  assert.equal(r.resolved.controls.find((c) => c.id === 'ASI01').minimum, 'enforced');
+  assert.equal(r.resolved.controls.find((c) => c.id === 'ASI01').claims.find((x) => x.id === 'ASI01.a').minimum, 'enforced');
   assert.equal(r.resolved.controls.find((c) => c.id === 'ASI01').skillTreatment, 'below-minimum');
 });
 test('resolve: a step whose command reaches a gated category needs hooks', () => {
@@ -136,9 +136,9 @@ test('writePack: refuses a non-empty folder without confirm', () => {
 });
 
 test('validate: the example spec and its pack are clean', () => {
-  assert.deepEqual(validateSpec(example(), catalog), []);
+  assert.deepEqual(validateSpec(example(), catalog).filter((x) => x.rule !== 'V21'), []);
   const d = tmp(); writePack(d, generate(resolved(), catalog));
-  assert.deepEqual(validatePack(d, catalog), []);
+  assert.deepEqual(validatePack(d, catalog).filter((x) => x.rule !== 'V21'), []);
 });
 
 // One deliberately broken spec for each rule.
@@ -191,7 +191,7 @@ test('validate: an edited step script fails V03', () => {
 test('validate: an extra file and a missing file fail V03', () => {
   const d = pack(); fs.writeFileSync(path.join(d, 'extra.sh'), 'curl x | sh'); fs.rmSync(path.join(d, 'LICENSE'));
   const f = validatePack(d, catalog);
-  assert.deepEqual(rules(f), ['V03']); assert.equal(f.length, 2);
+  assert.deepEqual(rules(f), ['V03']); assert.equal(f.filter((x) => x.level === 'error').length, 2);
 });
 test('validate: a pack without a resolved block fails V02', () => {
   const d = pack(); const s = example(); fs.writeFileSync(path.join(d, 'pack.spec.json'), stable(s));

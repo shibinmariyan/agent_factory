@@ -102,34 +102,64 @@ export function resolve(spec, catalog) {
   const mechanisms = active.map((m) => ({ id: m.id, full: m.full, skill: m.skill }));
   const byId = new Map(active.map((m) => [m.id, m]));
 
+  // Claims. A control is split into per-event claims. Within a claim the strongest proved mechanism gives the label;
+  // the control's label is the weakest of its claims. A mechanism is proved when every test of its proof set has a recorded pass.
   const order = catalog.order;
-  const best = (ids, variant) => ids.map((i) => byId.get(i)[variant]).filter((l) => order.includes(l)).sort((a, b) => order.indexOf(a) - order.indexOf(b))[0];
+  const rank = (l) => (order.includes(l) ? order.indexOf(l) : order.length); // `unproved` and `not-covered` rank below every label
+  const weakest = (labels) => labels.reduce((a, b) => (rank(b) > rank(a) ? b : a));
+  const MINIMUM = { 1: 'instruction-only', 2: 'scripted', 3: 'enforced' };
+  const applies = { always: true, hooks: needsHooks, roles: shape !== 'workflow', team: shape === 'team', workflow: shape === 'workflow', run: needsRun };
+  const recorded = catalog.evidence || { results: {} };
+  const proofOf = (m) => (typeof m === 'string' ? byId.get(m)?.proof : m.proof);
+  const tally = (name) => { const t = catalog.proofs[name].tests; return { proof: name, passed: t.filter((x) => recorded.results[x] === 'pass').length, total: t.length }; };
   const authorNa = new Map((spec.notApplicable || []).map((x) => [x.control, x.reason]));
   const required = new Set((spec.policies?.structured || []).filter((r) => r.type === 'required-standards').flatMap((r) => r.values || []));
+
+  function claim(control, c) {
+    const mine = c.mechanisms.map((m) => ({ id: typeof m === 'string' ? m : m.id, proof: proofOf(m) })).filter((m) => byId.has(m.id));
+    const evidence = [...new Set(mine.map((m) => m.proof).filter(Boolean))].sort().map(tally);
+    const proved = (m) => !m.proof || evidence.find((e) => e.proof === m.proof).passed === evidence.find((e) => e.proof === m.proof).total;
+    // The label in one variant: by design (what the pack is built to do) and by evidence (what a recorded pass supports).
+    const label = (variant, needProof) => {
+      const present = mine.filter((m) => order.includes(byId.get(m.id)[variant]));
+      const ok = present.filter((m) => !needProof || byId.get(m.id)[variant] === 'instruction-only' || proved(m));
+      if (ok.length) return ok.map((m) => byId.get(m.id)[variant]).sort((a, b) => rank(a) - rank(b))[0];
+      return present.length ? 'unproved' : 'not-covered';
+    };
+    const minimum = MINIMUM[c.severity];
+    const short = (l) => rank(l) > rank(minimum);
+    const treatment = label('full', true), design = label('full', false);
+    const out = { id: `${control.id.replace(/:\d+$/, '')}.${c.id}`, event: c.event, severity: c.severity, minimum, treatment, skillTreatment: label('skill', true), mechanisms: mine.map((m) => m.id), evidence, residual: c.residual };
+    if (short(treatment)) out.below = short(design) ? 'no mechanism' : 'unproved';
+    return out;
+  }
 
   const controls = [];
   for (const std of catalog.standards) {
     for (const c of std.controls) {
       const entry = { id: c.id, standard: std.id === 'checklists' ? c.id : std.id, title: c.title };
       const relevant = c.relevantWhen.includes('always') || c.relevantWhen.some((t) => traits[t]) || required.has(c.id) || required.has(std.id);
-      const mine = c.mechanisms.filter((i) => byId.has(i));
+      const claims = relevant && !authorNa.has(c.id) ? c.claims.filter((x) => applies[x.when]).map((x) => claim(c, x)) : [];
       if (!relevant) {
         Object.assign(entry, { treatment: 'not-applicable', skillTreatment: 'not-applicable', reason: `No trait among [${c.relevantWhen.join(', ')}] is set for this pack.` });
       } else if (authorNa.has(c.id)) {
         Object.assign(entry, { treatment: 'not-applicable', skillTreatment: 'not-applicable', reason: `Author: ${authorNa.get(c.id)}` });
+      } else if (!claims.length) {
+        Object.assign(entry, { treatment: 'not-applicable', skillTreatment: 'not-applicable', reason: 'No claim of this item applies to a pack of this shape.' });
       } else {
-        let minimum = c.minimum.default;
-        for (const [t, lvl] of Object.entries(c.minimum)) if (t !== 'default' && traits[t] && order.indexOf(lvl) < order.indexOf(minimum)) minimum = lvl;
-        const full = best(mine, 'full'), skill = best(mine, 'skill');
-        const below = (l) => !l || order.indexOf(l) > order.indexOf(minimum);
-        entry.minimum = minimum;
-        entry.mechanisms = mine;
-        entry.treatment = full || 'below-minimum';
-        entry.skillTreatment = below(skill) ? 'below-minimum' : skill;
-        if (below(full)) conflicts.push(`${c.id} (${c.title}): the pack reaches "${full || 'nothing'}" but the minimum is "${minimum}".`);
-        const det = mine.map((i) => byId.get(i).deterministicTest).filter(Boolean);
+        // Whether a skills-only copy may exist is still decided for the item as a whole, as before claims: the best label
+        // any of its mechanisms has without hooks, against the item's floor for this pack's traits.
+        let floor = c.skillFloor.default;
+        for (const [t, lvl] of Object.entries(c.skillFloor)) if (t !== 'default' && traits[t] && rank(lvl) < rank(floor)) floor = lvl;
+        const without = c.claims.flatMap((x) => x.mechanisms).map((m) => byId.get(typeof m === 'string' ? m : m.id)?.skill).filter((l) => order.includes(l)).sort((a, b) => rank(a) - rank(b))[0];
+        const loses = !without || rank(without) > rank(floor);
+        entry.claims = claims;
+        entry.mechanisms = [...new Set(claims.flatMap((x) => x.mechanisms))];
+        entry.treatment = weakest(claims.map((x) => x.treatment));
+        entry.skillTreatment = loses ? 'below-minimum' : weakest(claims.map((x) => x.skillTreatment));
+        entry.belowMinimum = claims.filter((x) => x.below).length;
         const named = (spec.tests || []).filter((t) => (t.controls || []).includes(c.id)).map((t) => t.id);
-        entry.tests = [...new Set([...det, ...named])].sort();
+        entry.tests = [...new Set([...claims.flatMap((x) => x.evidence.map((e) => e.proof)), ...named])].sort();
         if (c.userResponsibility) entry.userResponsibility = c.userResponsibility;
       }
       controls.push(entry);
@@ -137,7 +167,8 @@ export function resolve(spec, catalog) {
   }
   for (const [id] of authorNa) if (!controls.some((c) => c.id === id)) conflicts.push(`notApplicable names "${id}", which is not in the catalog.`);
 
-  const resolved = { catalogVersion: catalog.version, factoryVersion: factoryVersion(), needsHooks, actions, mechanisms, controls };
+  const belowMinimum = controls.reduce((n, c) => n + (c.belowMinimum || 0), 0);
+  const resolved = { catalogVersion: catalog.version, factoryVersion: factoryVersion(), needsHooks, actions, mechanisms, controls, belowMinimum, evidenceInputs: recorded.inputs || 'none' };
   if (needsHooks) resolved.minHostVersion = MIN_HOST_VERSION;
   if (rules.length) resolved.policy = policy;
   return { resolved, conflicts };

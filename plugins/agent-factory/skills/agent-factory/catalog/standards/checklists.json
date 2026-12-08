@@ -4,9 +4,159 @@
   "description": "Each standard is one control: a named role applies the checklist through a generated skill, and one test covers a sample. The pack carries the link and the factory's own summary, never the standard's text.",
   "dateVerified": "2026-12-07",
   "controls": [
-    { "id": "ASVS-5.0.0", "title": "OWASP Application Security Verification Standard", "edition": "5.0.0 (May 2025)", "url": "https://owasp.org/www-project-application-security-verification-standard/", "licence": "CC BY-SA 4.0 (assumed-reported)", "verification": "assumed-reported", "relevantWhen": ["writesCode"], "mechanisms": ["checklist-skill", "independent-review"], "minimum": { "default": "instruction-only" }, "defaultLevel": "L1" },
-    { "id": "OWASP-TOP10-2025", "title": "OWASP Top 10 (web)", "edition": "2025", "url": "https://owasp.org/www-project-top-ten/", "licence": "unresolved (U7): link only", "verification": "assumed-reported", "relevantWhen": ["writesCode"], "mechanisms": ["checklist-skill", "independent-review"], "minimum": { "default": "instruction-only" } },
-    { "id": "CWE-TOP25-2025", "title": "CWE Top 25 Most Dangerous Software Weaknesses", "edition": "2025", "url": "https://cwe.mitre.org/top25/", "licence": "MITRE terms of use, with its copyright notice (assumed-reported)", "verification": "assumed-reported", "relevantWhen": ["writesCode"], "mechanisms": ["checklist-skill", "independent-review"], "minimum": { "default": "instruction-only" } },
-    { "id": "OSPS-BASELINE-L1", "title": "OpenSSF OSPS Baseline, Level 1", "edition": "v2026.08.28", "url": "https://openssf.org (OSPS Baseline; exact page URL to confirm in M3)", "licence": "unresolved (U7): link only", "verification": "assumed-reported", "relevantWhen": ["addsDependencies"], "mechanisms": ["checklist-skill", "policy-hook-actions"], "minimum": { "default": "instruction-only" } }
+    {
+      "id": "ASVS-5.0.0",
+      "title": "OWASP Application Security Verification Standard",
+      "edition": "5.0.0 (May 2025)",
+      "url": "https://owasp.org/www-project-application-security-verification-standard/",
+      "licence": "CC BY-SA 4.0 (assumed-reported)",
+      "verification": "assumed-reported",
+      "relevantWhen": [
+        "writesCode"
+      ],
+      "defaultLevel": "L1",
+      "claims": [
+        {
+          "id": "a",
+          "when": "always",
+          "event": "The role is not told to apply the checklist",
+          "mechanisms": [
+            "checklist-skill"
+          ],
+          "severity": 1,
+          "why": "It lowers the quality of work that another role and the developer still review.",
+          "residual": "Depends on the model."
+        },
+        {
+          "id": "b",
+          "when": "team",
+          "event": "The change is not reviewed against the checklist by another role",
+          "mechanisms": [
+            "independent-review"
+          ],
+          "severity": 2,
+          "why": "It leaves a change unreviewed or a limit unkept.",
+          "residual": "Records that a review ran, not its quality."
+        }
+      ],
+      "skillFloor": {
+        "default": "instruction-only"
+      }
+    },
+    {
+      "id": "OWASP-TOP10-2025",
+      "title": "OWASP Top 10 (web)",
+      "edition": "2025",
+      "url": "https://owasp.org/www-project-top-ten/",
+      "licence": "unresolved (U7): link only",
+      "verification": "assumed-reported",
+      "relevantWhen": [
+        "writesCode"
+      ],
+      "claims": [
+        {
+          "id": "a",
+          "when": "always",
+          "event": "The role is not told to apply the checklist",
+          "mechanisms": [
+            "checklist-skill"
+          ],
+          "severity": 1,
+          "why": "It lowers the quality of work that another role and the developer still review.",
+          "residual": "Depends on the model."
+        },
+        {
+          "id": "b",
+          "when": "team",
+          "event": "The change is not reviewed against the checklist by another role",
+          "mechanisms": [
+            "independent-review"
+          ],
+          "severity": 2,
+          "why": "It leaves a change unreviewed or a limit unkept.",
+          "residual": "Records that a review ran, not its quality."
+        }
+      ],
+      "skillFloor": {
+        "default": "instruction-only"
+      }
+    },
+    {
+      "id": "CWE-TOP25-2025",
+      "title": "CWE Top 25 Most Dangerous Software Weaknesses",
+      "edition": "2025",
+      "url": "https://cwe.mitre.org/top25/",
+      "licence": "MITRE terms of use, with its copyright notice (assumed-reported)",
+      "verification": "assumed-reported",
+      "relevantWhen": [
+        "writesCode"
+      ],
+      "claims": [
+        {
+          "id": "a",
+          "when": "always",
+          "event": "The role is not told to apply the checklist",
+          "mechanisms": [
+            "checklist-skill"
+          ],
+          "severity": 1,
+          "why": "It lowers the quality of work that another role and the developer still review.",
+          "residual": "Depends on the model."
+        },
+        {
+          "id": "b",
+          "when": "team",
+          "event": "The change is not reviewed against the checklist by another role",
+          "mechanisms": [
+            "independent-review"
+          ],
+          "severity": 2,
+          "why": "It leaves a change unreviewed or a limit unkept.",
+          "residual": "Records that a review ran, not its quality."
+        }
+      ],
+      "skillFloor": {
+        "default": "instruction-only"
+      }
+    },
+    {
+      "id": "OSPS-BASELINE-L1",
+      "title": "OpenSSF OSPS Baseline, Level 1",
+      "edition": "v2026.08.28",
+      "url": "https://baseline.openssf.org/versions/2026-08-28",
+      "licence": "unresolved (U7): link only",
+      "verification": "assumed-reported",
+      "relevantWhen": [
+        "addsDependencies"
+      ],
+      "claims": [
+        {
+          "id": "a",
+          "when": "always",
+          "event": "The role is not told to apply the baseline",
+          "mechanisms": [
+            "checklist-skill"
+          ],
+          "severity": 1,
+          "why": "It lowers the quality of work that another role and the developer still review.",
+          "residual": "Depends on the model."
+        },
+        {
+          "id": "b",
+          "when": "hooks",
+          "event": "A dependency is added with a recognised command, without the developer's approval",
+          "mechanisms": [
+            "policy-hook-actions",
+            "host-permission-prompt"
+          ],
+          "severity": 3,
+          "why": "It runs code from outside that nobody reviewed.",
+          "residual": "Matched patterns only. The unrecognised form is claim ASI05.b."
+        }
+      ],
+      "skillFloor": {
+        "default": "instruction-only"
+      }
+    }
   ]
 }

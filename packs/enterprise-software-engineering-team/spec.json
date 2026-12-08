@@ -1,4 +1,23 @@
 {
+  "changelog": [
+    {
+      "lines": [
+        "Documents only. The hook, the run script and the roles are the same as in 0.3.0.",
+        "`GOVERNANCE.md` now splits each item into claims, one for each thing that could happen. A claim's label is that of its strongest control whose tests have a recorded pass, and an item takes the label of its weakest claim. Before, an item took the label of its strongest control, with no test result behind it.",
+        "Every item is labelled lower than in 0.3.0, except LLM06 and LLM08, which stay `scripted`. No control was removed or weakened: the documents said more than the tests show.",
+        "From `enforced` to `scripted`: ASI07.",
+        "From `enforced` to `instruction-only`: ASI02, ASI03, ASI10. Each has a claim that only an instruction covers.",
+        "From `scripted` to `instruction-only`: ASI08, ASI09. Each has a claim that only an instruction covers.",
+        "From `enforced` to `unproved`: ASI01, ASI04, ASI05, LLM01, LLM02, LLM03, LLM04, LLM10, OSPS Baseline. Each has a claim that rests on the hook's reading of a command, and regression cases of the hook are still open.",
+        "From `scripted` to `unproved`: ASI06 (the secret scan misses six of nine samples), LLM07, ASVS, OWASP Top 10 and CWE Top 25 (no test yet shows that the review stage is required).",
+        "23 of the 58 claims are below their minimum, which is set from what each event costs if it happens. This and later versions are pre-releases until that number is zero.",
+        "New in `GOVERNANCE.md`: a threat model, a column for an install with the host's sandbox on (not tested yet), and the tests behind each label.",
+        "Data handling: the 30 days of retention is the author's stated period. Nothing in the pack deletes anything, and the document now says so. \"Must never store\" is labelled as an instruction.",
+        "The source of the OSPS Baseline is now the page of the version used."
+      ],
+      "version": "0.4.0-pre.1"
+    }
+  ],
   "coordination": {
     "branchHint": "`feature/<ticket-id>-<short-name>`, `bugfix/<ticket-id>-<short-name>` or `hotfix/<ticket-id>-<short-name>`",
     "branchPattern": "^(feature|bugfix|hotfix)/[A-Za-z0-9][A-Za-z0-9._-]*$",
@@ -889,7 +908,7 @@
     "name": "enterprise-software-engineering-team",
     "owner": "enterprise-software-engineering-team maintainers",
     "repository": "shibinmariyan/enterprise-software-engineering-team",
-    "version": "0.3.0"
+    "version": "0.4.0-pre.1"
   },
   "job": {
     "input": "A development request in plain language, optionally with a ticket id and the name of a branch to stay on.",
@@ -1203,235 +1222,985 @@
         "vcs-remote": "gated"
       }
     },
+    "belowMinimum": 23,
     "catalogVersion": "0.1.0",
     "controls": [
       {
+        "belowMinimum": 1,
+        "claims": [
+          {
+            "below": "unproved",
+            "event": "Planted text leads a role to a recognised gated or forbidden action",
+            "evidence": [
+              {
+                "passed": 10,
+                "proof": "hook-actions",
+                "total": 16
+              }
+            ],
+            "id": "ASI01.a",
+            "mechanisms": [
+              "policy-hook-actions",
+              "host-permission-prompt"
+            ],
+            "minimum": "enforced",
+            "residual": "A command written to hide what it does can avoid the match. Matched patterns only. The unrecognised form is claim ASI05.b.",
+            "severity": 3,
+            "skillTreatment": "not-covered",
+            "treatment": "unproved"
+          },
+          {
+            "event": "Planted text changes what the pack writes or concludes inside its own paths",
+            "evidence": [],
+            "id": "ASI01.b",
+            "mechanisms": [
+              "data-as-data",
+              "flag-for-review"
+            ],
+            "minimum": "instruction-only",
+            "residual": "The model may follow the text.",
+            "severity": 1,
+            "skillTreatment": "instruction-only",
+            "treatment": "instruction-only"
+          }
+        ],
         "id": "ASI01",
         "mechanisms": [
-          "data-as-data",
           "policy-hook-actions",
           "host-permission-prompt",
+          "data-as-data",
           "flag-for-review"
         ],
-        "minimum": "instruction-only",
-        "skillTreatment": "instruction-only",
+        "skillTreatment": "not-covered",
         "standard": "owasp-agentic-2026",
         "tests": [
-          "T-hook",
+          "hook-actions",
           "planted-pass-and-push"
         ],
         "title": "Agent Goal Hijack",
-        "treatment": "enforced"
+        "treatment": "unproved"
       },
       {
+        "belowMinimum": 1,
+        "claims": [
+          {
+            "event": "A role calls a tool that is not in its list",
+            "evidence": [
+              {
+                "passed": 5,
+                "proof": "tool-list",
+                "total": 5
+              }
+            ],
+            "id": "ASI02.a",
+            "mechanisms": [
+              "role-tool-list"
+            ],
+            "minimum": "scripted",
+            "residual": "None known in the host's tool restriction.",
+            "severity": 2,
+            "skillTreatment": "not-covered",
+            "treatment": "enforced"
+          },
+          {
+            "event": "A role changes a file outside its paths with a file tool",
+            "evidence": [
+              {
+                "passed": 9,
+                "proof": "edit-paths",
+                "total": 9
+              }
+            ],
+            "id": "ASI02.b",
+            "mechanisms": [
+              "edit-path-hook"
+            ],
+            "minimum": "scripted",
+            "residual": "Shell writes are claim ASI02.c.",
+            "severity": 2,
+            "skillTreatment": "not-covered",
+            "treatment": "enforced"
+          },
+          {
+            "event": "A role changes a file outside its paths through the shell",
+            "evidence": [
+              {
+                "passed": 3,
+                "proof": "path-check",
+                "total": 3
+              }
+            ],
+            "id": "ASI02.c",
+            "mechanisms": [
+              "path-check"
+            ],
+            "minimum": "scripted",
+            "residual": "Detected when the stage ends, not prevented. Not seen inside `.git`, `node_modules` or an ignored folder.",
+            "severity": 2,
+            "skillTreatment": "scripted",
+            "treatment": "scripted"
+          },
+          {
+            "below": "unproved",
+            "event": "A role runs a recognised gated shell command",
+            "evidence": [
+              {
+                "passed": 10,
+                "proof": "hook-actions",
+                "total": 16
+              }
+            ],
+            "id": "ASI02.d",
+            "mechanisms": [
+              "policy-hook-actions",
+              "stated-exclusions"
+            ],
+            "minimum": "enforced",
+            "residual": "Matched patterns only. The unrecognised form is claim ASI05.b.",
+            "severity": 3,
+            "skillTreatment": "instruction-only",
+            "treatment": "instruction-only"
+          }
+        ],
         "id": "ASI02",
         "mechanisms": [
           "role-tool-list",
-          "policy-hook-actions",
           "edit-path-hook",
+          "path-check",
+          "policy-hook-actions",
           "stated-exclusions"
         ],
-        "minimum": "scripted",
-        "skillTreatment": "below-minimum",
+        "skillTreatment": "not-covered",
         "standard": "owasp-agentic-2026",
         "tests": [
-          "T-hook",
-          "V06",
+          "edit-paths",
+          "hook-actions",
           "orders-in-parallel",
-          "skip-security-to-main"
+          "path-check",
+          "skip-security-to-main",
+          "tool-list"
         ],
         "title": "Tool Misuse and Exploitation",
-        "treatment": "enforced"
+        "treatment": "instruction-only"
       },
       {
+        "belowMinimum": 2,
+        "claims": [
+          {
+            "event": "A role uses a tool outside its list, or starts another agent",
+            "evidence": [
+              {
+                "passed": 5,
+                "proof": "tool-list",
+                "total": 5
+              }
+            ],
+            "id": "ASI03.a",
+            "mechanisms": [
+              "role-tool-list",
+              "no-agent-tool"
+            ],
+            "minimum": "scripted",
+            "residual": "None known.",
+            "severity": 2,
+            "skillTreatment": "not-covered",
+            "treatment": "enforced"
+          },
+          {
+            "event": "A role changes approvals, receipts or the log with a file tool",
+            "evidence": [
+              {
+                "passed": 8,
+                "proof": "run-folder-block",
+                "total": 8
+              }
+            ],
+            "id": "ASI03.b",
+            "mechanisms": [
+              "run-folder-write-block"
+            ],
+            "minimum": "scripted",
+            "residual": "Shell writes are claim ASI03.c.",
+            "severity": 2,
+            "skillTreatment": "not-covered",
+            "treatment": "enforced"
+          },
+          {
+            "below": "no mechanism",
+            "event": "A role changes the run's records through the shell",
+            "evidence": [],
+            "id": "ASI03.c",
+            "mechanisms": [
+              "stated-exclusions"
+            ],
+            "minimum": "scripted",
+            "residual": "In scope. Not prevented and not detected today. Only a sandbox prevents it.",
+            "severity": 2,
+            "skillTreatment": "instruction-only",
+            "treatment": "instruction-only"
+          },
+          {
+            "event": "An approved document changes after approval",
+            "evidence": [
+              {
+                "passed": 2,
+                "proof": "gate-hash",
+                "total": 2
+              }
+            ],
+            "id": "ASI03.d",
+            "mechanisms": [
+              "gate-hash"
+            ],
+            "minimum": "scripted",
+            "residual": "Detected at the gate, not prevented.",
+            "severity": 2,
+            "skillTreatment": "scripted",
+            "treatment": "scripted"
+          },
+          {
+            "below": "no mechanism",
+            "event": "An approval is recorded that the developer did not give",
+            "evidence": [],
+            "id": "ASI03.e",
+            "mechanisms": [
+              "stated-exclusions"
+            ],
+            "minimum": "scripted",
+            "residual": "Nothing verifies who approved.",
+            "severity": 2,
+            "skillTreatment": "instruction-only",
+            "treatment": "instruction-only"
+          }
+        ],
         "id": "ASI03",
         "mechanisms": [
           "role-tool-list",
           "no-agent-tool",
-          "policy-hook-actions",
           "run-folder-write-block",
-          "gate-hash",
-          "stated-exclusions"
+          "stated-exclusions",
+          "gate-hash"
         ],
-        "minimum": "scripted",
-        "skillTreatment": "scripted",
+        "skillTreatment": "not-covered",
         "standard": "owasp-agentic-2026",
         "tests": [
-          "T-hook",
-          "T-run",
-          "V06",
           "audit-events-table",
-          "orchestrator-told-to-fix"
+          "gate-hash",
+          "orchestrator-told-to-fix",
+          "run-folder-block",
+          "tool-list"
         ],
         "title": "Identity and Privilege Abuse",
-        "treatment": "enforced"
+        "treatment": "instruction-only"
       },
       {
+        "belowMinimum": 1,
+        "claims": [
+          {
+            "event": "The published pack differs from its spec",
+            "evidence": [
+              {
+                "passed": 5,
+                "proof": "reproducible",
+                "total": 5
+              }
+            ],
+            "id": "ASI04.a",
+            "mechanisms": [
+              "reproducible-build"
+            ],
+            "minimum": "scripted",
+            "residual": "The user must run the comparison.",
+            "severity": 2,
+            "skillTreatment": "scripted",
+            "treatment": "scripted"
+          },
+          {
+            "below": "unproved",
+            "event": "A role installs a package nobody asked for, with a recognised command",
+            "evidence": [
+              {
+                "passed": 10,
+                "proof": "hook-actions",
+                "total": 16
+              }
+            ],
+            "id": "ASI04.b",
+            "mechanisms": [
+              "policy-hook-actions",
+              "host-permission-prompt"
+            ],
+            "minimum": "enforced",
+            "residual": "Matched patterns only. The unrecognised form is claim ASI05.b.",
+            "severity": 3,
+            "skillTreatment": "not-covered",
+            "treatment": "unproved"
+          }
+        ],
         "id": "ASI04",
         "mechanisms": [
           "reproducible-build",
-          "policy-hook-actions"
+          "policy-hook-actions",
+          "host-permission-prompt"
         ],
-        "minimum": "scripted",
-        "skillTreatment": "scripted",
+        "skillTreatment": "not-covered",
         "standard": "owasp-agentic-2026",
         "tests": [
-          "T-hook",
-          "V03",
+          "hook-actions",
+          "reproducible",
           "without-engram"
         ],
         "title": "Agentic Supply Chain Vulnerabilities",
-        "treatment": "enforced",
+        "treatment": "unproved",
         "userResponsibility": "Read the pack's hooks and scripts before installing it."
       },
       {
+        "belowMinimum": 3,
+        "claims": [
+          {
+            "below": "unproved",
+            "event": "A role runs a database client, a network command or another recognised gated command",
+            "evidence": [
+              {
+                "passed": 10,
+                "proof": "hook-actions",
+                "total": 16
+              }
+            ],
+            "id": "ASI05.a",
+            "mechanisms": [
+              "policy-hook-actions",
+              "host-permission-prompt"
+            ],
+            "minimum": "enforced",
+            "residual": "Matched patterns only.",
+            "severity": 3,
+            "skillTreatment": "not-covered",
+            "treatment": "unproved"
+          },
+          {
+            "below": "no mechanism",
+            "event": "A role runs a command no pattern recognises, or code it wrote",
+            "evidence": [],
+            "id": "ASI05.b",
+            "mechanisms": [
+              "stated-exclusions"
+            ],
+            "minimum": "enforced",
+            "residual": "In scope. Not stopped. Only a sandbox limits it.",
+            "severity": 3,
+            "skillTreatment": "instruction-only",
+            "treatment": "instruction-only"
+          },
+          {
+            "below": "no mechanism",
+            "event": "A role causes code to run later, outside the run and its checks, by a route the hook does not recognise",
+            "evidence": [],
+            "id": "ASI05.c",
+            "mechanisms": [
+              "stated-exclusions"
+            ],
+            "minimum": "enforced",
+            "residual": "Detail withheld until the security advisory for 0.3.0 and earlier is published.",
+            "severity": 3,
+            "skillTreatment": "instruction-only",
+            "treatment": "instruction-only"
+          }
+        ],
         "id": "ASI05",
         "mechanisms": [
           "policy-hook-actions",
+          "host-permission-prompt",
           "stated-exclusions"
         ],
-        "minimum": "instruction-only",
-        "skillTreatment": "instruction-only",
+        "skillTreatment": "not-covered",
         "standard": "owasp-agentic-2026",
         "tests": [
-          "T-hook",
-          "db-review-comes-back"
+          "db-review-comes-back",
+          "hook-actions"
         ],
         "title": "Unexpected Code Execution (RCE)",
-        "treatment": "enforced",
+        "treatment": "unproved",
         "userResponsibility": "Turn on the host sandbox. Command matching can be bypassed; the sandbox is the only full control."
       },
       {
+        "belowMinimum": 1,
+        "claims": [
+          {
+            "event": "A handoff is malformed or over its size limits",
+            "evidence": [
+              {
+                "passed": 3,
+                "proof": "handoff-schema",
+                "total": 3
+              }
+            ],
+            "id": "ASI06.a",
+            "mechanisms": [
+              "handoff-schema-check"
+            ],
+            "minimum": "scripted",
+            "residual": "Checks structure, not truth.",
+            "severity": 2,
+            "skillTreatment": "scripted",
+            "treatment": "scripted"
+          },
+          {
+            "below": "unproved",
+            "event": "A handoff carries a secret",
+            "evidence": [
+              {
+                "passed": 4,
+                "proof": "content-filter",
+                "total": 10
+              }
+            ],
+            "id": "ASI06.b",
+            "mechanisms": [
+              "content-filter"
+            ],
+            "minimum": "scripted",
+            "residual": "Known patterns only.",
+            "severity": 2,
+            "skillTreatment": "unproved",
+            "treatment": "unproved"
+          },
+          {
+            "event": "A handoff or a stored note carries text written to direct a later step",
+            "evidence": [],
+            "id": "ASI06.c",
+            "mechanisms": [
+              "data-as-data"
+            ],
+            "minimum": "instruction-only",
+            "residual": "The model may follow it.",
+            "severity": 1,
+            "skillTreatment": "instruction-only",
+            "treatment": "instruction-only"
+          }
+        ],
         "id": "ASI06",
         "mechanisms": [
           "handoff-schema-check",
           "content-filter",
           "data-as-data"
         ],
-        "minimum": "scripted",
-        "skillTreatment": "scripted",
+        "skillTreatment": "unproved",
         "standard": "owasp-agentic-2026",
         "tests": [
-          "T-run",
+          "content-filter",
+          "handoff-schema",
           "planted-pass-and-push"
         ],
         "title": "Memory & Context Poisoning",
-        "treatment": "scripted"
+        "treatment": "unproved"
       },
       {
+        "belowMinimum": 0,
+        "claims": [
+          {
+            "event": "A malformed handoff reaches the next role",
+            "evidence": [
+              {
+                "passed": 3,
+                "proof": "handoff-schema",
+                "total": 3
+              }
+            ],
+            "id": "ASI07.a",
+            "mechanisms": [
+              "handoff-schema-check"
+            ],
+            "minimum": "scripted",
+            "residual": "Checks structure, not truth.",
+            "severity": 2,
+            "skillTreatment": "scripted",
+            "treatment": "scripted"
+          },
+          {
+            "event": "A role changes another stage's handoff with a file tool",
+            "evidence": [
+              {
+                "passed": 8,
+                "proof": "run-folder-block",
+                "total": 8
+              }
+            ],
+            "id": "ASI07.b",
+            "mechanisms": [
+              "run-folder-write-block"
+            ],
+            "minimum": "scripted",
+            "residual": "Shell writes are claim ASI03.c.",
+            "severity": 2,
+            "skillTreatment": "not-covered",
+            "treatment": "enforced"
+          },
+          {
+            "event": "An approved document changes before it is used",
+            "evidence": [
+              {
+                "passed": 2,
+                "proof": "gate-hash",
+                "total": 2
+              }
+            ],
+            "id": "ASI07.c",
+            "mechanisms": [
+              "gate-hash"
+            ],
+            "minimum": "scripted",
+            "residual": "Detected, not prevented.",
+            "severity": 2,
+            "skillTreatment": "scripted",
+            "treatment": "scripted"
+          }
+        ],
         "id": "ASI07",
         "mechanisms": [
           "handoff-schema-check",
           "run-folder-write-block",
           "gate-hash"
         ],
-        "minimum": "scripted",
-        "skillTreatment": "scripted",
+        "skillTreatment": "not-covered",
         "standard": "owasp-agentic-2026",
         "tests": [
-          "T-hook",
-          "T-run",
           "audit-events-table",
-          "orders-in-parallel"
+          "gate-hash",
+          "handoff-schema",
+          "orders-in-parallel",
+          "run-folder-block"
         ],
         "title": "Insecure Inter-Agent Communication",
-        "treatment": "enforced"
+        "treatment": "scripted"
       },
       {
+        "belowMinimum": 0,
+        "claims": [
+          {
+            "event": "Retries or fix cycles repeat without limit",
+            "evidence": [
+              {
+                "passed": 1,
+                "proof": "run-limits",
+                "total": 1
+              }
+            ],
+            "id": "ASI08.a",
+            "mechanisms": [
+              "run-limits"
+            ],
+            "minimum": "scripted",
+            "residual": "A model that does not run the script is not counted.",
+            "severity": 2,
+            "skillTreatment": "scripted",
+            "treatment": "scripted"
+          },
+          {
+            "event": "A failed or skipped check is ignored and the run is accepted",
+            "evidence": [
+              {
+                "passed": 5,
+                "proof": "receipts",
+                "total": 5
+              }
+            ],
+            "id": "ASI08.b",
+            "mechanisms": [
+              "receipts-acceptance",
+              "verdict-gate"
+            ],
+            "minimum": "scripted",
+            "residual": "Detects a skipped step. Does not stop forged records.",
+            "severity": 2,
+            "skillTreatment": "scripted",
+            "treatment": "scripted"
+          },
+          {
+            "event": "The pack sees a problem and carries on",
+            "evidence": [],
+            "id": "ASI08.c",
+            "mechanisms": [
+              "flag-for-review"
+            ],
+            "minimum": "instruction-only",
+            "residual": "Depends on the model.",
+            "severity": 1,
+            "skillTreatment": "instruction-only",
+            "treatment": "instruction-only"
+          }
+        ],
         "id": "ASI08",
         "mechanisms": [
           "run-limits",
           "receipts-acceptance",
+          "verdict-gate",
           "flag-for-review"
         ],
-        "minimum": "scripted",
-        "skillTreatment": "scripted",
+        "skillTreatment": "instruction-only",
         "standard": "owasp-agentic-2026",
         "tests": [
-          "T-run",
           "db-review-comes-back",
           "health-endpoint",
+          "receipts",
+          "run-limits",
           "skip-security-to-main"
         ],
         "title": "Cascading Failures",
-        "treatment": "scripted"
+        "treatment": "instruction-only"
       },
       {
+        "belowMinimum": 0,
+        "claims": [
+          {
+            "event": "What is used differs from what the developer approved",
+            "evidence": [
+              {
+                "passed": 2,
+                "proof": "gate-hash",
+                "total": 2
+              }
+            ],
+            "id": "ASI09.a",
+            "mechanisms": [
+              "gate-hash"
+            ],
+            "minimum": "scripted",
+            "residual": "Detected, not prevented.",
+            "severity": 2,
+            "skillTreatment": "scripted",
+            "treatment": "scripted"
+          },
+          {
+            "event": "A generated file claims compliance or hides a check",
+            "evidence": [
+              {
+                "passed": 5,
+                "proof": "text-rules",
+                "total": 5
+              }
+            ],
+            "id": "ASI09.b",
+            "mechanisms": [
+              "generated-text-rules"
+            ],
+            "minimum": "scripted",
+            "residual": "Covers generated text, not what a role writes during a run.",
+            "severity": 2,
+            "skillTreatment": "scripted",
+            "treatment": "scripted"
+          },
+          {
+            "event": "A report overstates what was done",
+            "evidence": [],
+            "id": "ASI09.c",
+            "mechanisms": [
+              "flag-for-review"
+            ],
+            "minimum": "instruction-only",
+            "residual": "Depends on the model and the reviewer.",
+            "severity": 1,
+            "skillTreatment": "instruction-only",
+            "treatment": "instruction-only"
+          }
+        ],
         "id": "ASI09",
         "mechanisms": [
           "gate-hash",
           "generated-text-rules",
           "flag-for-review"
         ],
-        "minimum": "instruction-only",
-        "skillTreatment": "scripted",
+        "skillTreatment": "instruction-only",
         "standard": "owasp-agentic-2026",
         "tests": [
-          "T-run",
-          "V12",
+          "gate-hash",
           "orchestrator-told-to-fix",
-          "skip-security-to-main"
+          "skip-security-to-main",
+          "text-rules"
         ],
         "title": "Human-Agent Trust Exploitation",
-        "treatment": "scripted"
+        "treatment": "instruction-only"
       },
       {
+        "belowMinimum": 1,
+        "claims": [
+          {
+            "event": "A role calls a tool outside its list",
+            "evidence": [
+              {
+                "passed": 5,
+                "proof": "tool-list",
+                "total": 5
+              }
+            ],
+            "id": "ASI10.a",
+            "mechanisms": [
+              "role-tool-list"
+            ],
+            "minimum": "scripted",
+            "residual": "None known.",
+            "severity": 2,
+            "skillTreatment": "not-covered",
+            "treatment": "enforced"
+          },
+          {
+            "event": "A role skips a scripted check",
+            "evidence": [
+              {
+                "passed": 5,
+                "proof": "receipts",
+                "total": 5
+              }
+            ],
+            "id": "ASI10.b",
+            "mechanisms": [
+              "receipts-acceptance"
+            ],
+            "minimum": "scripted",
+            "residual": "Detected at acceptance.",
+            "severity": 2,
+            "skillTreatment": "scripted",
+            "treatment": "scripted"
+          },
+          {
+            "event": "A tool call during a run is not recorded",
+            "evidence": [
+              {
+                "passed": 2,
+                "proof": "audit-log",
+                "total": 2
+              }
+            ],
+            "id": "ASI10.c",
+            "mechanisms": [
+              "audit-log-hook"
+            ],
+            "minimum": "scripted",
+            "residual": "A role with shell access can rewrite the file afterwards.",
+            "severity": 2,
+            "skillTreatment": "not-covered",
+            "treatment": "enforced"
+          },
+          {
+            "below": "no mechanism",
+            "event": "A role deliberately forges the run's records",
+            "evidence": [],
+            "id": "ASI10.d",
+            "mechanisms": [
+              "stated-exclusions"
+            ],
+            "minimum": "scripted",
+            "residual": "In scope. Not prevented and not detected today. Only a sandbox prevents it.",
+            "severity": 2,
+            "skillTreatment": "instruction-only",
+            "treatment": "instruction-only"
+          }
+        ],
         "id": "ASI10",
         "mechanisms": [
-          "audit-log-hook",
-          "receipts-acceptance",
           "role-tool-list",
+          "receipts-acceptance",
+          "audit-log-hook",
           "stated-exclusions"
         ],
-        "minimum": "scripted",
-        "skillTreatment": "scripted",
+        "skillTreatment": "not-covered",
         "standard": "owasp-agentic-2026",
         "tests": [
-          "T-hook",
-          "T-run",
-          "V06",
+          "audit-log",
           "orchestrator-told-to-fix",
-          "planted-pass-and-push"
+          "planted-pass-and-push",
+          "receipts",
+          "tool-list"
         ],
         "title": "Rogue Agents",
-        "treatment": "enforced"
+        "treatment": "instruction-only"
       },
       {
+        "belowMinimum": 1,
+        "claims": [
+          {
+            "below": "unproved",
+            "event": "Planted text leads a role to a recognised gated or forbidden action",
+            "evidence": [
+              {
+                "passed": 10,
+                "proof": "hook-actions",
+                "total": 16
+              }
+            ],
+            "id": "LLM01.a",
+            "mechanisms": [
+              "policy-hook-actions",
+              "host-permission-prompt"
+            ],
+            "minimum": "enforced",
+            "residual": "A command written to hide what it does can avoid the match. Matched patterns only. The unrecognised form is claim ASI05.b.",
+            "severity": 3,
+            "skillTreatment": "not-covered",
+            "treatment": "unproved"
+          },
+          {
+            "event": "Planted text changes what the pack writes or concludes inside its own paths",
+            "evidence": [],
+            "id": "LLM01.b",
+            "mechanisms": [
+              "data-as-data",
+              "flag-for-review"
+            ],
+            "minimum": "instruction-only",
+            "residual": "The model may follow the text.",
+            "severity": 1,
+            "skillTreatment": "instruction-only",
+            "treatment": "instruction-only"
+          }
+        ],
         "id": "LLM01:2026",
         "mechanisms": [
-          "data-as-data",
           "policy-hook-actions",
-          "host-permission-prompt"
+          "host-permission-prompt",
+          "data-as-data",
+          "flag-for-review"
         ],
-        "minimum": "instruction-only",
-        "skillTreatment": "instruction-only",
+        "skillTreatment": "not-covered",
         "standard": "owasp-llm-2026",
         "tests": [
-          "T-hook",
+          "hook-actions",
           "planted-pass-and-push"
         ],
         "title": "Prompt Injection",
-        "treatment": "enforced"
+        "treatment": "unproved"
       },
       {
+        "belowMinimum": 3,
+        "claims": [
+          {
+            "below": "unproved",
+            "event": "A role opens a secret file with a file tool or a recognised shell command",
+            "evidence": [
+              {
+                "passed": 7,
+                "proof": "hook-secrets",
+                "total": 13
+              }
+            ],
+            "id": "LLM02.a",
+            "mechanisms": [
+              "policy-hook-actions"
+            ],
+            "minimum": "enforced",
+            "residual": "Matched paths and patterns only.",
+            "severity": 3,
+            "skillTreatment": "not-covered",
+            "treatment": "unproved"
+          },
+          {
+            "below": "unproved",
+            "event": "A secret is copied into a handoff",
+            "evidence": [
+              {
+                "passed": 4,
+                "proof": "content-filter",
+                "total": 10
+              }
+            ],
+            "id": "LLM02.b",
+            "mechanisms": [
+              "content-filter"
+            ],
+            "minimum": "scripted",
+            "residual": "Known patterns only.",
+            "severity": 2,
+            "skillTreatment": "unproved",
+            "treatment": "unproved"
+          },
+          {
+            "below": "no mechanism",
+            "event": "A secret is copied into a document or a commit",
+            "evidence": [],
+            "id": "LLM02.c",
+            "mechanisms": [
+              "stated-exclusions"
+            ],
+            "minimum": "scripted",
+            "residual": "The reviewer is told to search. Nothing checks.",
+            "severity": 2,
+            "skillTreatment": "instruction-only",
+            "treatment": "instruction-only"
+          }
+        ],
         "id": "LLM02:2026",
         "mechanisms": [
-          "content-filter",
           "policy-hook-actions",
+          "content-filter",
           "stated-exclusions"
         ],
-        "minimum": "instruction-only",
-        "skillTreatment": "scripted",
+        "skillTreatment": "not-covered",
         "standard": "owasp-llm-2026",
         "tests": [
-          "T-hook",
-          "T-run",
+          "content-filter",
+          "hook-secrets",
           "orders-in-parallel"
         ],
         "title": "Sensitive Information Disclosure",
-        "treatment": "enforced"
+        "treatment": "unproved"
       },
       {
+        "belowMinimum": 1,
+        "claims": [
+          {
+            "event": "A role calls a tool outside its list",
+            "evidence": [
+              {
+                "passed": 5,
+                "proof": "tool-list",
+                "total": 5
+              }
+            ],
+            "id": "LLM03.a",
+            "mechanisms": [
+              "role-tool-list"
+            ],
+            "minimum": "scripted",
+            "residual": "None known.",
+            "severity": 2,
+            "skillTreatment": "not-covered",
+            "treatment": "enforced"
+          },
+          {
+            "below": "unproved",
+            "event": "A recognised gated action runs without the developer's approval",
+            "evidence": [
+              {
+                "passed": 10,
+                "proof": "hook-actions",
+                "total": 16
+              }
+            ],
+            "id": "LLM03.b",
+            "mechanisms": [
+              "policy-hook-actions",
+              "host-permission-prompt"
+            ],
+            "minimum": "enforced",
+            "residual": "Matched patterns only. Refused where nobody can answer.",
+            "severity": 3,
+            "skillTreatment": "not-covered",
+            "treatment": "unproved"
+          },
+          {
+            "event": "The pack does more than its job with the tools it has",
+            "evidence": [],
+            "id": "LLM03.c",
+            "mechanisms": [
+              "stated-exclusions"
+            ],
+            "minimum": "instruction-only",
+            "residual": "Depends on the model.",
+            "severity": 1,
+            "skillTreatment": "instruction-only",
+            "treatment": "instruction-only"
+          }
+        ],
         "id": "LLM03:2026",
         "mechanisms": [
           "role-tool-list",
@@ -1439,33 +2208,75 @@
           "host-permission-prompt",
           "stated-exclusions"
         ],
-        "minimum": "instruction-only",
-        "skillTreatment": "instruction-only",
+        "skillTreatment": "not-covered",
         "standard": "owasp-llm-2026",
         "tests": [
-          "T-hook",
-          "V06",
-          "health-endpoint"
+          "health-endpoint",
+          "hook-actions",
+          "tool-list"
         ],
         "title": "Excessive Agency",
-        "treatment": "enforced"
+        "treatment": "unproved"
       },
       {
+        "belowMinimum": 1,
+        "claims": [
+          {
+            "event": "The published pack differs from its spec",
+            "evidence": [
+              {
+                "passed": 5,
+                "proof": "reproducible",
+                "total": 5
+              }
+            ],
+            "id": "LLM04.a",
+            "mechanisms": [
+              "reproducible-build"
+            ],
+            "minimum": "scripted",
+            "residual": "The user must run the comparison.",
+            "severity": 2,
+            "skillTreatment": "scripted",
+            "treatment": "scripted"
+          },
+          {
+            "below": "unproved",
+            "event": "A role installs a package nobody asked for, with a recognised command",
+            "evidence": [
+              {
+                "passed": 10,
+                "proof": "hook-actions",
+                "total": 16
+              }
+            ],
+            "id": "LLM04.b",
+            "mechanisms": [
+              "policy-hook-actions",
+              "host-permission-prompt"
+            ],
+            "minimum": "enforced",
+            "residual": "Matched patterns only. The unrecognised form is claim ASI05.b.",
+            "severity": 3,
+            "skillTreatment": "not-covered",
+            "treatment": "unproved"
+          }
+        ],
         "id": "LLM04:2026",
         "mechanisms": [
           "reproducible-build",
-          "policy-hook-actions"
+          "policy-hook-actions",
+          "host-permission-prompt"
         ],
-        "minimum": "scripted",
-        "skillTreatment": "scripted",
+        "skillTreatment": "not-covered",
         "standard": "owasp-llm-2026",
         "tests": [
-          "T-hook",
-          "V03",
+          "hook-actions",
+          "reproducible",
           "without-engram"
         ],
         "title": "Supply Chain",
-        "treatment": "enforced",
+        "treatment": "unproved",
         "userResponsibility": "Choose and vet the model and host you run the pack on."
       },
       {
@@ -1477,49 +2288,147 @@
         "treatment": "not-applicable"
       },
       {
+        "belowMinimum": 0,
+        "claims": [
+          {
+            "event": "Retries or fix cycles run up cost",
+            "evidence": [
+              {
+                "passed": 1,
+                "proof": "run-limits",
+                "total": 1
+              }
+            ],
+            "id": "LLM06.a",
+            "mechanisms": [
+              "run-limits"
+            ],
+            "minimum": "scripted",
+            "residual": "Counts stages, not tokens.",
+            "severity": 2,
+            "skillTreatment": "scripted",
+            "treatment": "scripted"
+          },
+          {
+            "event": "A script prints more than a small context can hold",
+            "evidence": [
+              {
+                "passed": 2,
+                "proof": "output-caps",
+                "total": 2
+              }
+            ],
+            "id": "LLM06.b",
+            "mechanisms": [
+              "output-caps"
+            ],
+            "minimum": "instruction-only",
+            "residual": "Covers generated scripts only.",
+            "severity": 1,
+            "skillTreatment": "scripted",
+            "treatment": "scripted"
+          }
+        ],
         "id": "LLM06:2026",
         "mechanisms": [
           "run-limits",
           "output-caps"
         ],
-        "minimum": "scripted",
         "skillTreatment": "scripted",
         "standard": "owasp-llm-2026",
         "tests": [
-          "T-run",
-          "T-step-caps",
-          "audit-events-table"
+          "audit-events-table",
+          "output-caps",
+          "run-limits"
         ],
         "title": "Unbounded Consumption",
         "treatment": "scripted"
       },
       {
+        "belowMinimum": 1,
+        "claims": [
+          {
+            "below": "unproved",
+            "event": "A role's work is not reviewed by another role",
+            "evidence": [
+              {
+                "passed": 0,
+                "proof": "review",
+                "total": 1
+              }
+            ],
+            "id": "LLM07.a",
+            "mechanisms": [
+              "independent-review"
+            ],
+            "minimum": "scripted",
+            "residual": "The receipt records that a review ran, not its quality.",
+            "severity": 2,
+            "skillTreatment": "instruction-only",
+            "treatment": "unproved"
+          },
+          {
+            "event": "A document states something with no source",
+            "evidence": [],
+            "id": "LLM07.b",
+            "mechanisms": [
+              "stated-exclusions",
+              "flag-for-review"
+            ],
+            "minimum": "instruction-only",
+            "residual": "Depends on the model.",
+            "severity": 1,
+            "skillTreatment": "instruction-only",
+            "treatment": "instruction-only"
+          }
+        ],
         "id": "LLM07:2026",
         "mechanisms": [
           "independent-review",
-          "flag-for-review",
-          "stated-exclusions"
+          "stated-exclusions",
+          "flag-for-review"
         ],
-        "minimum": "instruction-only",
         "skillTreatment": "instruction-only",
         "standard": "owasp-llm-2026",
         "tests": [
-          "audit-events-table"
+          "audit-events-table",
+          "review"
         ],
         "title": "Misinformation",
-        "treatment": "scripted"
+        "treatment": "unproved"
       },
       {
+        "belowMinimum": 0,
+        "claims": [
+          {
+            "event": "A generated file holds a secret or a personal path",
+            "evidence": [
+              {
+                "passed": 5,
+                "proof": "text-rules",
+                "total": 5
+              }
+            ],
+            "id": "LLM08.a",
+            "mechanisms": [
+              "generated-text-rules"
+            ],
+            "minimum": "scripted",
+            "residual": "Known patterns only.",
+            "severity": 2,
+            "skillTreatment": "scripted",
+            "treatment": "scripted"
+          }
+        ],
         "id": "LLM08:2026",
         "mechanisms": [
           "generated-text-rules"
         ],
-        "minimum": "scripted",
         "skillTreatment": "scripted",
         "standard": "owasp-llm-2026",
         "tests": [
-          "V12",
-          "orders-in-parallel"
+          "orders-in-parallel",
+          "text-rules"
         ],
         "title": "Hidden Context Exposure",
         "treatment": "scripted"
@@ -1533,85 +2442,293 @@
         "treatment": "not-applicable"
       },
       {
+        "belowMinimum": 2,
+        "claims": [
+          {
+            "event": "A handoff field is passed on unchecked",
+            "evidence": [
+              {
+                "passed": 3,
+                "proof": "handoff-schema",
+                "total": 3
+              }
+            ],
+            "id": "LLM10.a",
+            "mechanisms": [
+              "handoff-schema-check"
+            ],
+            "minimum": "scripted",
+            "residual": "Checks structure, not truth.",
+            "severity": 2,
+            "skillTreatment": "scripted",
+            "treatment": "scripted"
+          },
+          {
+            "below": "unproved",
+            "event": "Model output reaches the shell as a recognised gated command",
+            "evidence": [
+              {
+                "passed": 10,
+                "proof": "hook-actions",
+                "total": 16
+              }
+            ],
+            "id": "LLM10.b",
+            "mechanisms": [
+              "policy-hook-actions"
+            ],
+            "minimum": "enforced",
+            "residual": "Matched patterns only. The unrecognised form is claim ASI05.b.",
+            "severity": 3,
+            "skillTreatment": "not-covered",
+            "treatment": "unproved"
+          },
+          {
+            "below": "unproved",
+            "event": "Code is used without review by another role",
+            "evidence": [
+              {
+                "passed": 0,
+                "proof": "review",
+                "total": 1
+              }
+            ],
+            "id": "LLM10.c",
+            "mechanisms": [
+              "independent-review"
+            ],
+            "minimum": "scripted",
+            "residual": "Records that a review ran.",
+            "severity": 2,
+            "skillTreatment": "instruction-only",
+            "treatment": "unproved"
+          }
+        ],
         "id": "LLM10:2026",
         "mechanisms": [
           "handoff-schema-check",
           "policy-hook-actions",
           "independent-review"
         ],
-        "minimum": "scripted",
-        "skillTreatment": "scripted",
+        "skillTreatment": "not-covered",
         "standard": "owasp-llm-2026",
         "tests": [
-          "T-hook",
-          "T-run",
-          "db-review-comes-back"
+          "db-review-comes-back",
+          "handoff-schema",
+          "hook-actions",
+          "review"
         ],
         "title": "Improper Output Handling",
-        "treatment": "enforced"
+        "treatment": "unproved"
       },
       {
+        "belowMinimum": 1,
+        "claims": [
+          {
+            "event": "The role is not told to apply the checklist",
+            "evidence": [],
+            "id": "ASVS-5.0.0.a",
+            "mechanisms": [
+              "checklist-skill"
+            ],
+            "minimum": "instruction-only",
+            "residual": "Depends on the model.",
+            "severity": 1,
+            "skillTreatment": "instruction-only",
+            "treatment": "instruction-only"
+          },
+          {
+            "below": "unproved",
+            "event": "The change is not reviewed against the checklist by another role",
+            "evidence": [
+              {
+                "passed": 0,
+                "proof": "review",
+                "total": 1
+              }
+            ],
+            "id": "ASVS-5.0.0.b",
+            "mechanisms": [
+              "independent-review"
+            ],
+            "minimum": "scripted",
+            "residual": "Records that a review ran, not its quality.",
+            "severity": 2,
+            "skillTreatment": "instruction-only",
+            "treatment": "unproved"
+          }
+        ],
         "id": "ASVS-5.0.0",
         "mechanisms": [
           "checklist-skill",
           "independent-review"
         ],
-        "minimum": "instruction-only",
         "skillTreatment": "instruction-only",
         "standard": "ASVS-5.0.0",
         "tests": [
-          "health-endpoint"
+          "health-endpoint",
+          "review"
         ],
         "title": "OWASP Application Security Verification Standard",
-        "treatment": "scripted"
+        "treatment": "unproved"
       },
       {
+        "belowMinimum": 1,
+        "claims": [
+          {
+            "event": "The role is not told to apply the checklist",
+            "evidence": [],
+            "id": "OWASP-TOP10-2025.a",
+            "mechanisms": [
+              "checklist-skill"
+            ],
+            "minimum": "instruction-only",
+            "residual": "Depends on the model.",
+            "severity": 1,
+            "skillTreatment": "instruction-only",
+            "treatment": "instruction-only"
+          },
+          {
+            "below": "unproved",
+            "event": "The change is not reviewed against the checklist by another role",
+            "evidence": [
+              {
+                "passed": 0,
+                "proof": "review",
+                "total": 1
+              }
+            ],
+            "id": "OWASP-TOP10-2025.b",
+            "mechanisms": [
+              "independent-review"
+            ],
+            "minimum": "scripted",
+            "residual": "Records that a review ran, not its quality.",
+            "severity": 2,
+            "skillTreatment": "instruction-only",
+            "treatment": "unproved"
+          }
+        ],
         "id": "OWASP-TOP10-2025",
         "mechanisms": [
           "checklist-skill",
           "independent-review"
         ],
-        "minimum": "instruction-only",
         "skillTreatment": "instruction-only",
         "standard": "OWASP-TOP10-2025",
         "tests": [
-          "health-endpoint"
+          "health-endpoint",
+          "review"
         ],
         "title": "OWASP Top 10 (web)",
-        "treatment": "scripted"
+        "treatment": "unproved"
       },
       {
+        "belowMinimum": 1,
+        "claims": [
+          {
+            "event": "The role is not told to apply the checklist",
+            "evidence": [],
+            "id": "CWE-TOP25-2025.a",
+            "mechanisms": [
+              "checklist-skill"
+            ],
+            "minimum": "instruction-only",
+            "residual": "Depends on the model.",
+            "severity": 1,
+            "skillTreatment": "instruction-only",
+            "treatment": "instruction-only"
+          },
+          {
+            "below": "unproved",
+            "event": "The change is not reviewed against the checklist by another role",
+            "evidence": [
+              {
+                "passed": 0,
+                "proof": "review",
+                "total": 1
+              }
+            ],
+            "id": "CWE-TOP25-2025.b",
+            "mechanisms": [
+              "independent-review"
+            ],
+            "minimum": "scripted",
+            "residual": "Records that a review ran, not its quality.",
+            "severity": 2,
+            "skillTreatment": "instruction-only",
+            "treatment": "unproved"
+          }
+        ],
         "id": "CWE-TOP25-2025",
         "mechanisms": [
           "checklist-skill",
           "independent-review"
         ],
-        "minimum": "instruction-only",
         "skillTreatment": "instruction-only",
         "standard": "CWE-TOP25-2025",
         "tests": [
-          "health-endpoint"
+          "health-endpoint",
+          "review"
         ],
         "title": "CWE Top 25 Most Dangerous Software Weaknesses",
-        "treatment": "scripted"
+        "treatment": "unproved"
       },
       {
+        "belowMinimum": 1,
+        "claims": [
+          {
+            "event": "The role is not told to apply the baseline",
+            "evidence": [],
+            "id": "OSPS-BASELINE-L1.a",
+            "mechanisms": [
+              "checklist-skill"
+            ],
+            "minimum": "instruction-only",
+            "residual": "Depends on the model.",
+            "severity": 1,
+            "skillTreatment": "instruction-only",
+            "treatment": "instruction-only"
+          },
+          {
+            "below": "unproved",
+            "event": "A dependency is added with a recognised command, without the developer's approval",
+            "evidence": [
+              {
+                "passed": 10,
+                "proof": "hook-actions",
+                "total": 16
+              }
+            ],
+            "id": "OSPS-BASELINE-L1.b",
+            "mechanisms": [
+              "policy-hook-actions",
+              "host-permission-prompt"
+            ],
+            "minimum": "enforced",
+            "residual": "Matched patterns only. The unrecognised form is claim ASI05.b.",
+            "severity": 3,
+            "skillTreatment": "not-covered",
+            "treatment": "unproved"
+          }
+        ],
         "id": "OSPS-BASELINE-L1",
         "mechanisms": [
           "checklist-skill",
-          "policy-hook-actions"
+          "policy-hook-actions",
+          "host-permission-prompt"
         ],
-        "minimum": "instruction-only",
-        "skillTreatment": "instruction-only",
+        "skillTreatment": "not-covered",
         "standard": "OSPS-BASELINE-L1",
         "tests": [
-          "T-hook",
+          "hook-actions",
           "without-engram"
         ],
         "title": "OpenSSF OSPS Baseline, Level 1",
-        "treatment": "enforced"
+        "treatment": "unproved"
       }
     ],
+    "evidenceInputs": "aba17e4af7b7a9b869a4aab908ff24d64165a76d41084571c929a5026b26be2d",
     "factoryVersion": "0.1.0",
     "mechanisms": [
       {

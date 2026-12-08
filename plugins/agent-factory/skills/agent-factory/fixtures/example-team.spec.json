@@ -2,7 +2,7 @@
   "specVersion": "1",
   "identity": {
     "name": "doc-pair",
-    "version": "0.1.0",
+    "version": "0.1.0-pre.1",
     "description": "Writes or updates one documentation page for a project and has a second, read-only role review it before the user approves. Use when the user asks for a documentation page to be written and checked.",
     "owner": "Example Owner",
     "licence": "MIT"

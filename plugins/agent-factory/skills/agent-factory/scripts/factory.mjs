@@ -7,7 +7,7 @@ import { check } from './lib/schema.mjs';
 import { loadCatalog } from './lib/catalog.mjs';
 import { resolve } from './lib/resolve.mjs';
 import { generate, writePack } from './lib/generate.mjs';
-import { loadSchema, validatePack, validateSpec } from './lib/validate.mjs';
+import { loadSchema, validatePack, validateSpec, releaseProblem } from './lib/validate.mjs';
 
 const HELP = `Agent Factory
   init [--dir .agent-factory]                 copy the brief template and policy notes into your project
@@ -67,18 +67,21 @@ async function main() {
   if (command === 'resolve') {
     const file = need(pos[0], 'spec file');
     const spec = readJson(file);
-    const bad = check(loadSchema(), spec);
+    // The stored `resolved` block is derived and is replaced here, so it is not checked: one written by an older factory may no longer fit.
+    const { resolved: stale, ...authored } = spec;
+    const bad = check(loadSchema(), authored);
     if (bad.length) return report(bad.map((e) => ({ rule: 'V01', level: 'error', message: `${e.path || '(root)'}: ${e.message}` })), '');
-    const { resolved, conflicts } = resolve(spec, catalog);
+    const { resolved, conflicts } = resolve(authored, catalog);
     console.log(`Shape: ${spec.shape.type} · needs hooks: ${resolved.needsHooks ? 'yes' : 'no'} · catalog ${resolved.catalogVersion}`);
     console.log('\nControls:');
     for (const c of resolved.controls) {
-      const tests = c.treatment === 'not-applicable' ? '' : ` · tests: ${c.tests.join(', ') || 'NONE'}`;
-      console.log(`  ${c.id.padEnd(18)} ${c.treatment.padEnd(17)}${c.minimum ? ` (minimum ${c.minimum})` : ''}${tests}`);
+      console.log(`  ${c.id.padEnd(18)} ${c.treatment.padEnd(17)}${c.belowMinimum ? ` (${c.belowMinimum} claim${c.belowMinimum === 1 ? '' : 's'} below minimum)` : ''}`);
+      for (const x of c.claims || []) console.log(`    ${x.id.padEnd(16)} ${x.treatment.padEnd(17)} minimum ${x.minimum}${x.below ? ` · BELOW MINIMUM (${x.below})` : ''}${x.evidence.length ? ` · ${x.evidence.map((e) => `${e.proof} ${e.passed}/${e.total}`).join(', ')}` : ''}`);
     }
+    console.log(`\nClaims below their minimum: ${resolved.belowMinimum}. Recorded test results: ${resolved.evidenceInputs === 'none' ? 'none' : resolved.evidenceInputs.slice(0, 12)}.`);
     console.log(`\nActive controls: ${resolved.mechanisms.map((m) => `${m.id} [${m.full}]`).join(', ')}`);
     if (conflicts.length) { console.log('\nConflicts:'); conflicts.forEach((c) => console.log(`  - ${c}`)); console.log('\nStopped. Nothing was written.'); return 1; }
-    if (opt.write) { fs.writeFileSync(file, stable({ ...spec, resolved })); console.log(`\nWrote the resolved block into ${file}.`); }
+    if (opt.write) { fs.writeFileSync(file, stable({ ...authored, resolved })); console.log(`\nWrote the resolved block into ${file}.`); }
     else console.log('\nNothing written. Add --write to store this in the spec.');
     return 0;
   }
@@ -125,6 +128,8 @@ async function main() {
     const code = report(validatePack(pack, catalog), 'The pack passes every rule.');
     if (code) return code;
     const spec = readJson(path.join(pack, 'pack.spec.json')), name = spec.identity.name;
+    const blocked = releaseProblem(spec.identity.version, spec.resolved.belowMinimum);
+    if (blocked) throw new FactoryError(`this pack is not packaged for publishing. ${blocked}`);
     const repoRef = spec.identity.repository || '<owner>/<repo>';
     const entry = { name, source: `./plugins/${name}`, description: spec.identity.description };
     if (!opt.into) {

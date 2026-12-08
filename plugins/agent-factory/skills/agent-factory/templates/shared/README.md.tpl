@@ -38,6 +38,8 @@ Ask your agent for the job in plain words, for example: "{{examplePrompt}}"
 
 {{enforcementNote}}
 
+{{releaseLine}}
+
 ## Tested with
 
 {{testedBlock}}

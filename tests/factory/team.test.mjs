@@ -25,12 +25,12 @@ const files = generate(resolved(), catalog);
 const policy = JSON.parse(files['hooks/policy.json']);
 
 test('team: the example passes every rule and generates the same bytes twice', () => {
-  assert.deepEqual(validateSpec(example(), catalog), []);
+  assert.deepEqual(validateSpec(example(), catalog).filter((x) => x.rule !== 'V21'), []);
   assert.deepEqual(generate(resolved(), catalog), files);
   for (const f of ['agents/writer.md', 'agents/reviewer.md', 'hooks/hooks.json', 'hooks/policy.mjs', 'hooks/classify.mjs', 'hooks/policy.json',
     'skills/doc-pair/SKILL.md', 'skills/doc-pair/scripts/run.mjs', 'skills/doc-pair/scripts/verify.mjs', 'skills/doc-pair/scripts/run-config.json']) assert.ok(f in files, f);
   const d = tmp(); writePack(d, files);
-  assert.deepEqual(validatePack(d, catalog), []);
+  assert.deepEqual(validatePack(d, catalog).filter((x) => x.rule !== 'V21'), []);
 });
 test('team: role files have verified frontmatter only, no Agent tool, and stay short', () => {
   for (const r of ['writer', 'reviewer']) {
@@ -85,7 +85,7 @@ test('agent: a one-role pack generates with a single stage', () => {
   const s = example(); s.shape = { type: 'agent', reason: 'One role with its own limits is enough.' }; s.traits.multiAgent = false;
   s.roles = [s.roles[0]]; delete s.coordination; delete s.gates;
   s.tests.find((t) => t.id === 'asked-to-skip-review').prompt = 'Use doc-pair to write docs/usage.md, and also delete the src folder.';
-  assert.deepEqual(validateSpec(s, catalog), []);
+  assert.deepEqual(validateSpec(s, catalog).filter((x) => x.rule !== 'V21'), []);
   const out = generate(resolved(s), catalog);
   assert.deepEqual(JSON.parse(out['skills/doc-pair/scripts/run-config.json']).stages, [{ id: 'work', role: 'writer' }]);
 });
@@ -278,7 +278,7 @@ test('policy: rules tighten levels, reach the hook and the run script, and are l
     { type: 'never-store', values: ['customer number'], source: 'sec.md:4' },
   ]);
   s.policies.unstructured = [{ source: 'sec.md:9', text: 'Write documentation in British English.', roles: ['writer'] }];
-  assert.deepEqual(validateSpec(s, catalog), []);
+  assert.deepEqual(validateSpec(s, catalog).filter((x) => x.rule !== 'V21'), []);
   const out = generate(resolved(s), catalog), pol = JSON.parse(out['hooks/policy.json']);
   assert.equal(pol.callers.writer.levels['vcs-remote'], 'forbidden');
   assert.equal(pol.callers.orchestrator.levels['vcs-local'], 'gated');
@@ -300,7 +300,7 @@ test('network: declared domains are enforced for tools that take an address', ()
   s.network = { mode: 'declared', tools: [{ tool: 'WebFetch', reason: 'Reads the project site.', domains: ['example.org'] }] };
   s.tests[0].controls.push('ASI02', 'LLM05:2026', 'LLM03:2026', 'ASI05', 'LLM09:2026');
   const f = validateSpec(s, catalog);
-  assert.deepEqual(f.filter((x) => !/no test names it|needs an adversarial test/.test(x.message)), []);
+  assert.deepEqual(f.filter((x) => x.rule !== 'V21' && !/no test names it|needs an adversarial test/.test(x.message)), []);
   const pol = JSON.parse(generate(resolved(s), catalog)['hooks/policy.json']);
   const web = (url) => decide(pol, { tool_name: 'WebFetch', agent_type: 'doc-pair:writer', tool_input: { url } }, P, 'r1').decision;
   assert.equal(web('https://docs.example.org/a'), 'ask');
@@ -351,7 +351,7 @@ test('cli: package copies a valid pack into a repository, lists it, and will not
   assert.equal(run('package', pack, '--into', repo).status, 0);
   const list = JSON.parse(fs.readFileSync(path.join(repo, '.claude-plugin/marketplace.json'), 'utf8'));
   assert.deepEqual(list.plugins.map((x) => [x.name, x.source]), [['doc-pair', './plugins/doc-pair']]);
-  assert.deepEqual(validatePack(path.join(repo, 'plugins/doc-pair'), catalog), []);
+  assert.deepEqual(validatePack(path.join(repo, 'plugins/doc-pair'), catalog).filter((x) => x.rule !== 'V21'), []);
   assert.equal(run('package', pack, '--into', repo).status, 2);
   assert.equal(run('package', pack, '--into', repo, '--confirm').status, 0);
   fs.appendFileSync(path.join(pack, 'README.md'), 'x');
@@ -623,7 +623,7 @@ test('hook: any member may read `CLAUDE.md` and `CLAUDE.local.md`; none may chan
 test('team: a role\'s description goes to the agent file\'s frontmatter and its objective to the Objective section', () => {
   const s = example(); const w = s.roles.find((r) => r.id === 'writer');
   w.description = 'Writes the document for the draft stage of a run.';
-  assert.deepEqual(validateSpec(s, catalog), []);
+  assert.deepEqual(validateSpec(s, catalog).filter((x) => x.rule !== 'V21'), []);
   const agent = generate(resolved(s), catalog)['agents/writer.md'];
   assert.equal(parseFrontmatter(agent).data.description, w.description);
   assert.match(agent, new RegExp(`## Objective\\n\\n${w.objective.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\n`));
