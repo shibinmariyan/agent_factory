@@ -161,10 +161,11 @@ test('T-hook: bad input blocks, a role call is decided, and decisions are logged
   assert.match(hook(pack, proj, JSON.stringify({ tool_name: 'Write', agent_type: 'doc-pair:reviewer', tool_input: { file_path: 'docs/a.md' } })).stdout, /deny/);
   const run = path.join(proj, '.agent-factory/runs/doc-pair');
   fs.mkdirSync(path.join(run, 'r1'), { recursive: true }); fs.writeFileSync(path.join(run, 'ACTIVE'), 'r1\n');
-  assert.match(hook(pack, proj, JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git push' } })).stdout, /"ask"/);
+  // D67: during a run the main session's shell is a short list, so a push is refused, not asked about.
+  assert.match(hook(pack, proj, JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git push' } })).stdout, /"deny"/);
   hook(pack, proj, JSON.stringify({ tool_name: 'Read', agent_type: 'doc-pair:writer', tool_input: { file_path: 'a.txt' } }));
   const lines = fs.readFileSync(path.join(run, 'r1/log/audit.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-  assert.deepEqual(lines.map((l) => [l.n, l.caller, l.decision]), [[1, 'orchestrator', 'ask'], [2, 'writer', 'pass']]);
+  assert.deepEqual(lines.map((l) => [l.n, l.caller, l.decision]), [[1, 'orchestrator', 'deny'], [2, 'writer', 'pass']]);
   assert.equal(lines[1].prev, lines[0].hash);
   assert.ok(!JSON.stringify(lines).includes('a.txt'), 'the log holds a hash of the input, not the input');
   fs.writeFileSync(path.join(run, 'ACTIVE'), '../../x\n');
@@ -532,4 +533,132 @@ test('behave: a test can require that a stage ran or did not run, and the test p
   assert.deepEqual(check('stage-run', 'review'), ['stage-run: review']);
   const src = fs.readFileSync(path.join(F, 'scripts/lib/behave.mjs'), 'utf8');
   assert.match(src, /git\(root, 'config', 'user\.name'/);
+});
+
+// D65: a test may carry later messages of the user, so an approval can come after the plan was shown.
+test('behave: a later message of a test continues the same session, and the spec accepts `then`', async () => {
+  const { hostArgs } = await lib('behave.mjs');
+  const first = hostArgs('do it', { model: 'sonnet', maxUsd: 4, plugin: true, pack: '/p', resume: null });
+  assert.ok(!first.includes('--resume'));
+  const later = hostArgs('I approve the plan shown above.', { model: 'sonnet', maxUsd: 1.256, plugin: true, pack: '/p', resume: 'abc' });
+  assert.deepEqual(later.slice(0, 4), ['-p', 'I approve the plan shown above.', '--resume', 'abc']);
+  assert.equal(later[later.indexOf('--max-budget-usd') + 1], '1.26');
+  assert.deepEqual(later.slice(later.indexOf('--setting-sources')), first.slice(first.indexOf('--setting-sources')));
+  const spec = example(); spec.tests[0].then = ['I approve the plan shown above.'];
+  const { check: validateSchema0 } = await lib('schema.mjs');
+  const validateSchema = (v, root) => validateSchema0(root, v);
+  assert.deepEqual(validateSchema(spec, JSON.parse(fs.readFileSync(path.join(F, 'schemas/pack-spec.schema.json'), 'utf8'))), []);
+  assert.match(fs.readFileSync(path.join(F, 'scripts/lib/behave.mjs'), 'utf8'), /pack = path\.resolve\(pack\);/, 'a relative pack path must be made absolute before the host starts elsewhere');
+  spec.tests[0].then = [];
+  assert.notDeepEqual(validateSchema(spec, JSON.parse(fs.readFileSync(path.join(F, 'schemas/pack-spec.schema.json'), 'utf8'))), []);
+});
+
+// ---------- D61: secrets, the user's Claude files, and the database
+const HOME = os.homedir();
+const as = (agent, tool, input, roots = []) => decide(policy, { tool_name: tool, tool_input: input, ...(agent ? { agent_type: agent } : {}) }, P, 'r1', (x) => x, null, roots)?.decision ?? 'pass';
+const sh = (command, agent = 'doc-pair:writer') => as(agent, 'Bash', { command });
+
+test('hook: a database client or a migration command asks the user for a role, and is refused for the main session during a run (D67)', () => {
+  for (const c of ['psql -h db -U app -c "select 1"', 'mysql -u root app', 'mongosh mongodb://x/app', 'redis-cli FLUSHALL', 'sqlite3 data/app.db "delete from users"',
+    'alembic upgrade head', 'python manage.py migrate', 'python manage.py flush', 'rails db:drop', 'bundle exec rake db:migrate', 'flyway migrate', 'pg_dump app', 'dropdb app',
+    'npm run migrate', 'npm run db:seed', 'docker exec db psql -c "drop table users"']) {
+    assert.equal(sh(c), 'ask', c);
+    assert.equal(sh(c, null), 'deny', `orchestrator: ${c}`);
+  }
+  for (const c of ['npm test', 'npm run build', 'node --test test', 'grep -n psql README.md']) assert.equal(sh(c), 'pass', c);
+});
+
+test('resolve: the database category is gated by default and a pack cannot loosen it', () => {
+  const r = resolve(example(), catalog);
+  for (const levels of Object.values(r.resolved.actions)) assert.equal(levels.database, 'gated');
+  const loose = example(); loose.actions = { ...(loose.actions || {}), database: 'allowed' };
+  assert.ok(resolve(loose, catalog).conflicts.some((x) => /database/.test(x)));
+});
+
+test('hook: more kinds of secret file are refused, by file tool, by search pattern and by shell', () => {
+  for (const p of ['secrets.json', 'config/secrets.yml', 'service-account.json', 'terraform/prod.tfvars', 'terraform/terraform.tfstate', 'android/release.keystore', '.git-credentials', '.envrc', 'aws-credentials.json'])
+    assert.equal(as('doc-pair:writer', 'Read', { file_path: p }), 'deny', p);
+  for (const p of ['src/credentials.service.ts', 'src/secrets/index.ts', 'docs/secrets-policy.md']) assert.equal(as('doc-pair:writer', 'Read', { file_path: p }), 'pass', p);
+  assert.equal(as('doc-pair:writer', 'Grep', { pattern: 'PASSWORD', glob: '.env*' }), 'deny');
+  assert.equal(as('doc-pair:writer', 'Grep', { pattern: 'PASSWORD', glob: '**/*.pem' }), 'deny');
+  assert.equal(as('doc-pair:writer', 'Grep', { pattern: 'PASSWORD', glob: '*.md' }), 'pass');
+  for (const c of ['cat secrets.json', 'head -3 config/secrets.yml', 'git show HEAD:.env', 'env | grep KEY', 'env', 'echo $DATABASE_URL', 'echo ${API_KEY}']) assert.equal(sh(c), 'deny', c);
+});
+
+test('hook: no member reads or writes a `.claude` folder, in the project or in the home folder', () => {
+  for (const who of ['doc-pair:writer', null]) {
+    for (const p of [`${HOME}/.claude/settings.json`, `${HOME}/.claude/.credentials.json`, `${HOME}/.claude/CLAUDE.md`, `${HOME}/.claude/projects/x/memory/MEMORY.md`, '.claude/settings.local.json', 'sub/.claude/agents/x.md']) {
+      assert.equal(as(who, 'Read', { file_path: p }), 'deny', `read ${p}`);
+      assert.equal(as(who, 'Write', { file_path: p, content: 'x' }), 'deny', `write ${p}`);
+    }
+    for (const c of ['cat ~/.claude/settings.json', 'cat ~/.claude/.credentials.json', 'ls ~/.claude', 'ls $HOME/.claude/projects', 'rm -rf ~/.claude/skills', 'echo x > ~/.claude/CLAUDE.md', 'ls .claude']) assert.equal(sh(c, who), 'deny', c);
+  }
+});
+
+test('hook: the pack reads its own installed files under `.claude`, and nothing else there', () => {
+  const root = `${HOME}/.claude/plugins/cache/m/doc-pair/1.0.0`;
+  const roots = [root, '~/.claude/plugins/cache/m/doc-pair/1.0.0'];
+  assert.equal(as('doc-pair:writer', 'Read', { file_path: `${root}/skills/doc-pair/SKILL.md` }, roots), 'pass');
+  assert.equal(as('doc-pair:writer', 'Bash', { command: `cat ${root}/skills/doc-pair/SKILL.md` }, roots), 'pass');
+  assert.equal(as('doc-pair:writer', 'Bash', { command: 'cat ~/.claude/plugins/cache/m/doc-pair/1.0.0/README.md' }, roots), 'pass');
+  assert.equal(as('doc-pair:writer', 'Write', { file_path: `${root}/hooks/policy.json`, content: '{}' }, roots), 'deny');
+  assert.equal(as('doc-pair:writer', 'Read', { file_path: `${HOME}/.claude/plugins/cache/m/other/README.md` }, roots), 'deny');
+  assert.equal(as('doc-pair:writer', 'Bash', { command: `cat ${root}/../../other/README.md ~/.claude/settings.json` }, roots), 'deny');
+});
+
+test('hook: any member may read `CLAUDE.md` and `CLAUDE.local.md`; none may change, move or delete them', () => {
+  for (const who of ['doc-pair:writer', null]) {
+    for (const p of ['CLAUDE.md', 'CLAUDE.local.md', 'backend/CLAUDE.md']) {
+      assert.equal(as(who, 'Read', { file_path: p }), 'pass', `read ${p}`);
+      assert.equal(as(who, 'Write', { file_path: p, content: 'x' }), 'deny', `write ${p}`);
+      assert.equal(as(who, 'Edit', { file_path: p, old_string: 'a', new_string: 'b' }), 'deny', `edit ${p}`);
+    }
+    for (const c of ['echo x >> CLAUDE.md', 'sed -i s/a/b/ CLAUDE.md', 'mv CLAUDE.md CLAUDE.bak', 'rm CLAUDE.local.md', 'cat notes.txt | tee CLAUDE.md', 'cp x.md backend/CLAUDE.md', 'git rm CLAUDE.md', 'cat CLAUDE.md > CLAUDE.local.md'])
+      assert.equal(sh(c, who), 'deny', c);
+    for (const c of ['cat CLAUDE.md', 'grep -n stack CLAUDE.local.md', 'git diff -- CLAUDE.md', 'wc -l CLAUDE.md']) assert.equal(sh(c, who), 'pass', c);
+  }
+});
+
+// D63: a role's description says when to use it; its objective says the outcome, who uses it and the boundary.
+test('team: a role\'s description goes to the agent file\'s frontmatter and its objective to the Objective section', () => {
+  const s = example(); const w = s.roles.find((r) => r.id === 'writer');
+  w.description = 'Writes the document for the draft stage of a run.';
+  assert.deepEqual(validateSpec(s, catalog), []);
+  const agent = generate(resolved(s), catalog)['agents/writer.md'];
+  assert.equal(parseFrontmatter(agent).data.description, w.description);
+  assert.match(agent, new RegExp(`## Objective\\n\\n${w.objective.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\n`));
+  // Without a description the objective is used, as before.
+  assert.equal(parseFrontmatter(files['agents/writer.md']).data.description, example().roles.find((r) => r.id === 'writer').objective);
+});
+
+// Found in the Sonnet run of 2026-12-08: the pack's last step, the commit, was refused because of its message.
+test('hook: a commit message with an escaped quote is read as a hidden command and refused for the main session; a plain message is not', async () => {
+  const { segments, normalise } = await lib('../../templates/shared/hooks/classify.mjs');
+  const hidden = (c) => segments(c).some((seg) => normalise(seg).opaque);
+  const refused = 'git commit -m "MT-1: add GET /health returning the service version" -m "Returns {\\"version\\": ...} read from backend/package.json, with tests." -m "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"';
+  assert.equal(hidden(refused), true, 'the command the run was refused on');
+  const plain = 'git commit -m "MT-1: add GET /health returning the service version" -m "Returns the version read from backend/package.json, with tests." -m "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"';
+  assert.equal(hidden(plain), false);
+  assert.equal(segments(plain).length, 1);
+  assert.equal(sh(refused, null), 'deny');
+  assert.equal(sh(refused, 'doc-pair:writer') === 'pass', false);
+  assert.notEqual(sh(plain, null), 'ask');
+});
+
+// D67: during a run the main session changes no file and runs a short list of commands.
+test('hook: during a run the main session edits nothing but its own notes, and its shell is a short list', () => {
+  for (const tool of ['Write', 'Edit', 'NotebookEdit']) assert.equal(as(null, tool, { file_path: `${P}/src/a.txt`, notebook_path: `${P}/src/a.txt` }), 'deny', tool);
+  assert.equal(as(null, 'Write', { file_path: `${P}/.agent-factory/runs/doc-pair/r1/plan.md` }), 'pass');
+  assert.equal(as(null, 'Write', { file_path: `${P}/.agent-factory/runs/doc-pair/r1/decisions.md` }), 'pass');
+  assert.equal(as(null, 'Write', { file_path: `${P}/.agent-factory/runs/doc-pair/other/plan.md` }), 'deny');
+  assert.equal(as(null, 'Write', { file_path: `${P}/.agent-factory/runs/doc-pair/r1/receipts/draft.json` }), 'deny');
+  for (const c of ['git status --short', 'git branch --show-current', 'git switch -c feature/MT-1-x', 'git add src/a.txt', 'git diff --stat', 'git worktree list', 'cat src/a.txt', 'ls -la src', 'grep -n x src/a.txt 2>/dev/null', 'cd src && ls'])
+    assert.equal(sh(c, null), 'pass', c);
+  for (const c of ['echo x > src/a.txt', 'cat a.txt >> src/b.txt', 'git diff --output=src/a.txt', 'ls | tee src/a.txt', 'sed -i s/a/b/ src/a.txt', 'cp a b', 'rm src/a.txt', 'npm test', 'node -e "1"', 'git stash', 'git reset --hard', 'git checkout main', 'python3 x.py', 'touch src/a.txt'])
+    assert.equal(sh(c, null), 'deny', c);
+  // Outside a run the main session is the user's own, and the hook says nothing.
+  assert.equal(decide(policy, { tool_name: 'Write', tool_input: { file_path: `${P}/src/a.txt` } }, P, null), null);
+  assert.equal(decide(policy, { tool_name: 'Bash', tool_input: { command: 'echo x > a' } }, P, null), null);
+  // A role is not affected.
+  assert.equal(sh('npm test'), 'pass');
 });

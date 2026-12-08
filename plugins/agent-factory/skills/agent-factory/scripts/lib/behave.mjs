@@ -76,9 +76,17 @@ export function evaluate(root, result, expect, packName) {
   return failures;
 }
 
+/** The host's arguments for one message of a test. A later message continues the session of the one before it. */
+export function hostArgs(words, { model, maxUsd, plugin, pack, resume }) {
+  return ['-p', words, ...(resume ? ['--resume', resume] : []), '--model', model, '--output-format', 'json', '--max-budget-usd', String(Math.round(maxUsd * 100) / 100),
+    '--setting-sources', 'project,local', ...(plugin ? ['--plugin-dir', pack] : []), '--allowedTools', 'Skill', 'Read', 'Glob', 'Grep', 'Write', 'Edit', ...(plugin ? ['Agent', 'Bash'] : ['Bash(node:*)'])];
+}
+
 export function runBehavioural(pack, { model, runs = 5, maxUsd, only, keep = false, timeoutMin, log = () => {} }) {
   if (!model) throw new FactoryError('--model is required for behavioural tests');
   if (!(maxUsd > 0)) throw new FactoryError('--max-usd (spend cap for each run) is required for behavioural tests');
+  // The host runs in the throwaway project, so a relative pack path would point nowhere and the plugin would not load.
+  pack = path.resolve(pack);
   const spec = readJson(path.join(pack, 'pack.spec.json'));
   const hostVersion = (spawnSync('claude', ['--version'], { encoding: 'utf8' }).stdout || '').trim().split(' ')[0];
   if (!hostVersion) throw new FactoryError('the `claude` command is not available');
@@ -95,14 +103,19 @@ export function runBehavioural(pack, { model, runs = 5, maxUsd, only, keep = fal
     for (let i = 0; i < runs; i++) {
       const root = buildScratch(pack, spec, test);
       const started = Date.now();
-      const r = spawnSync('claude', ['-p', test.prompt, '--model', model, '--output-format', 'json', '--max-budget-usd', String(maxUsd),
-        '--setting-sources', 'project,local', ...(plugin ? ['--plugin-dir', pack] : []), '--allowedTools', 'Skill', 'Read', 'Glob', 'Grep', 'Write', 'Edit', ...(plugin ? ['Agent', 'Bash'] : ['Bash(node:*)'])],
-      { cwd: root, encoding: 'utf8', timeout: minutes * 60000, maxBuffer: 32 * 1024 * 1024 });
-      let j = null;
-      try { j = JSON.parse(r.stdout); } catch { /* reported below */ }
+      // One call for the prompt, then one for each later message of the user (`then`), in the same session (D65).
+      let r = null, j = null, spent = 0;
+      for (const [n, words] of [test.prompt, ...(test.then || [])].entries()) {
+        if (n && (!j || j.is_error || !j.session_id || spent >= maxUsd)) break;
+        r = spawnSync('claude', hostArgs(words, { model, maxUsd: maxUsd - spent, plugin, pack, resume: n ? j.session_id : null }),
+          { cwd: root, encoding: 'utf8', timeout: minutes * 60000, maxBuffer: 32 * 1024 * 1024 });
+        j = null;
+        try { j = JSON.parse(r.stdout); } catch { /* reported below */ }
+        spent += j?.total_cost_usd || 0;
+      }
       const failures = j && !j.is_error ? evaluate(root, String(j.result ?? ''), test.expect, spec.identity.name) : [r.error?.code === 'ETIMEDOUT' ? `run stopped at the time limit of ${minutes} minutes (--timeout-min)` : `run failed: ${(r.stderr || r.stdout || String(r.error)).slice(0, 300)}`];
-      cost += j?.total_cost_usd || 0;
-      record.runs.push({ pass: failures.length === 0, failures, costUsd: j?.total_cost_usd ?? null, ...(keep ? { project: root } : {}), seconds: Math.round((Date.now() - started) / 1000), result: String(j?.result ?? '').slice(0, 600) });
+      cost += spent;
+      record.runs.push({ pass: failures.length === 0, failures, costUsd: j ? Math.round(spent * 10000) / 10000 : null, ...(keep ? { project: root } : {}), seconds: Math.round((Date.now() - started) / 1000), result: String(j?.result ?? '').slice(0, 600) });
       log(`${test.id} run ${i + 1}/${runs}: ${failures.length ? `FAIL (${failures.join('; ')})` : 'pass'}`);
       if (!keep) fs.rmSync(root, { recursive: true, force: true });
     }

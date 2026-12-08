@@ -259,6 +259,8 @@ function teamFiles(spec, catalog, view, files) {
       `A stage may be retried ${coord.maxRetries} time${coord.maxRetries === 1 ? '' : 's'} after a failed check, and sent back for fixes ${coord.maxFixCycles} time${coord.maxFixCycles === 1 ? '' : 's'}. The run script refuses more.`,
       ...(coord.stages.some((s) => s.group) ? ['Tell the user that stages ran at the same time only when `node scripts/run.mjs accept` or `status` says they did.'] : []),
       'While a run is active, the pack\'s policy hook also checks your own tool calls. If a call is denied, do not look for another way; tell the user.',
+      'During a run you change no file with a file tool except `plan.md` and `decisions.md` in the run folder, and your shell is the run script, the git commands the stages name, and commands that read. The hook refuses the rest.',
+      'If `accept` says a file changed outside any stage, show the user that file\'s diff and the exact `accept --allow` command it printed, and stop. Only the user runs that command, in a terminal; the hook refuses it to you. Name every file allowed this way in your summary.',
     ],
   });
   files[`skills/${name}/SKILL.md`] = render(tpl('team/SKILL.md.tpl'), view);
@@ -279,7 +281,7 @@ function teamFiles(spec, catalog, view, files) {
   for (const role of spec.roles) {
     const mine = coord.stages.filter((s) => s.role === role.id && s.writes);
     const roleFile = render(tpl('shared/role.md.tpl'), {
-      ...role, pack: name, description: role.objective,
+      ...role, pack: name, description: role.description || role.objective,
       tools: [...new Set([...role.tools, 'Read', ...(own && mine.length ? ['Write'] : []), ...((role.skills || []).length || (role.conditionalSkills || []).length ? ['Skill'] : [])])].join(', '),
       writePathsLine: role.writePaths.length ? role.writePaths.map((p) => `\`${p}\``).join(', ') : 'none. You are read-only.',
       orgRules: none((spec.policies?.unstructured || []).filter((u) => (u.roles || []).includes(role.id)).map((u) => `${u.text} (from ${u.source})`)),

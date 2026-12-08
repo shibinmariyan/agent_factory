@@ -272,6 +272,34 @@ function usageRows(run, dir) {
   return rows;
 }
 
+/** Where the host keeps this project's agent records. The test suite points it elsewhere. */
+const recordsDir = () => process.env.AGENT_FACTORY_RECORDS || path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects', path.resolve(project).replace(/[^A-Za-z0-9]/g, '-'));
+
+/**
+ * The length of the reply the stage's role last gave the orchestrator, read from the host's record of that role (D62, D64).
+ * Returns { chars } or { unchecked: why }. The record format is not a documented interface, so a record that
+ * cannot be found or read is reported, never guessed at and never a reason to refuse.
+ */
+function lastReply(stage, began) {
+  const dir = recordsDir();
+  if (!fs.existsSync(dir)) return { unchecked: 'the host keeps no agent records where this script looks for them' };
+  let best = null;
+  try {
+    for (const name of fs.readdirSync(dir)) {
+      const sub = path.join(dir, name, 'subagents');
+      if (!fs.existsSync(sub) || !fs.statSync(sub).isDirectory()) continue;
+      for (const f of fs.readdirSync(sub).filter((n) => /^agent-.*\.jsonl$/.test(n))) {
+        const file = path.join(sub, f);
+        let role; try { role = String(readJson(file.replace(/\.jsonl$/, '.meta.json')).agentType || '').split(':').pop(); } catch { continue; }
+        if (role !== stage.role) continue;
+        const r = readRecord(file, began, Date.now());
+        if (r && (!best || r.first > best.first)) best = r;
+      }
+    }
+  } catch (e) { return { unchecked: `the host's records could not be read: ${e.message}` }; }
+  return best ? { chars: best.replyChars } : { unchecked: 'no record of this role falls inside this stage' };
+}
+
 /** One line of run state, so the orchestrator need not ask for it or remember it. */
 function stateLine(run) {
   const by = (f) => cfg.stages.filter(f).map((s) => s.id).join(', ') || 'none';
@@ -343,6 +371,9 @@ function endStage(stageId) {
   const run = current(), stage = stageOf(stageId);
   const st = run.state.stages[stage.id];
   if (st?.status !== 'running') fail(`Stage ${stage.id} is not running.`);
+  // The reply is measured, not refused (D64): by now the orchestrator has already read it, so a refusal would only add a role start.
+  const read = cfg.replyLimit && !run.state.solo ? lastReply(stage, Date.parse((st.spans || []).at(-1)?.began ?? run.state.started)) : null;
+  const said = read && (read.unchecked ? read : { chars: read.chars, limit: cfg.replyLimit, over: read.chars > cfg.replyLimit });
   const span = (st.spans || []).at(-1); if (span && !span.ended) span.ended = new Date().toISOString();
   const before = readJson(path.join(run.dir, 'snapshots', `${stage.id}.json`)), after = snapshot();
   writeJson(path.join(run.dir, 'snapshots', 'last.json'), after);
@@ -351,10 +382,22 @@ function endStage(stageId) {
   const mates = (st.ranWith || []).map(stageOf), theirs = pathsOf(mates);
   const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((f) => before[f] !== after[f] && (allowed.some((re) => re.test(f)) || !theirs.some((re) => re.test(f)))).sort();
   const outside = changed.filter((f) => !allowed.some((re) => re.test(f)));
-  const problems = outside.map((f) => `changed outside the role's write paths${mates.length ? ` and those of ${mates.map((m) => m.id).join(', ')}, which ran at the same time` : ''}: ${f}`);
+  // D68: when a tool, not the role, wrote the file (a cache, a report, a build), the way out is the pack's ignored-paths list, and only the user changes it.
+  const folder = (f) => (f.includes('/') ? `the folder \`${f.slice(0, f.lastIndexOf('/'))}/\`` : 'that file');
+  const problems = outside.map((f) => `changed outside the role's write paths${mates.length ? ` and those of ${mates.map((m) => m.id).join(', ')}, which ran at the same time` : ''}: ${f}. If a tool writes ${folder(f)} (a cache, a report, build output), the fix is the pack's ignored-paths list, which only the user changes; no role and not the orchestrator adds to it`);
   const banned = cfg.forbiddenPaths.map(glob);
   problems.push(...changed.filter((f) => banned.some((re) => re.test(f))).map((f) => `changed a path that policy forbids: ${f}`));
   if (stage.writes) problems.push(...(cfg.roleHandoffs && !run.state.solo ? captureInbox(run, stage) : handoffProblems(run, stage.writes)));
+  // D68: a handoff that has a `changed` field must list exactly the files the script measured for this stage. Nothing is taken on the role's word.
+  if (stage.writes && (own(cfg.handoffs, stage.writes) || []).some((f) => f.name === 'changed' && f.type === 'string-list')) {
+    let listed = null;
+    try { listed = readJson(path.join(run.dir, 'handoffs', `${stage.writes}.json`)).changed; } catch { /* reported by the handoff check */ }
+    if (Array.isArray(listed)) {
+      const said = new Set(listed.map((x) => String(x).trim().replace(/^\.\//, '')));
+      problems.push(...changed.filter((f) => !said.has(f)).map((f) => `the stage changed a file its handoff does not list under "changed": ${f}. If the role did not mean to change it (a formatter, a generator), put the file back; otherwise list it`));
+      problems.push(...[...said].filter((f) => !changed.includes(f)).map((f) => `the handoff lists under "changed" a file this stage did not change: ${f}. List each path exactly, from the project root, and nothing else`));
+    }
+  }
   let verdict;
   if (stage.verdict && !problems.length) {
     verdict = readJson(path.join(run.dir, 'handoffs', `${stage.writes}.json`))[stage.verdict];
@@ -367,8 +410,9 @@ function endStage(stageId) {
     fail(`Stage ${stage.id} failed its checks:\n- ${problems.join('\n- ')}`);
   }
   st.status = 'done'; if (stage.verdict) st.verdict = verdict; run.state.logCount = Math.max(run.state.logCount || 0, logLines(run).length); save(run);
-  writeJson(path.join(run.dir, 'receipts', `${stage.id}.json`), { stage: stage.id, role: stage.role, changed, changedBefore: st.changedBefore || [], handoff: stage.writes ? artifactSha(run, `handoffs/${stage.writes}.json`) : null, retries: st.retries, fixCycles: st.fixCycles, ...(stage.verdict ? { verdict } : {}), ...(mates.length ? { ranWith: st.ranWith } : {}) });
+  writeJson(path.join(run.dir, 'receipts', `${stage.id}.json`), { stage: stage.id, role: stage.role, changed, changedBefore: st.changedBefore || [], handoff: stage.writes ? artifactSha(run, `handoffs/${stage.writes}.json`) : null, retries: st.retries, fixCycles: st.fixCycles, ...(said ? { reply: said } : {}), ...(stage.verdict ? { verdict } : {}), ...(mates.length ? { ranWith: st.ranWith } : {}) });
   console.log(`Stage ${stage.id} passed its checks. ${changed.length} file(s) changed.`);
+  if (said) console.log(said.unchecked ? `Reply length not checked: ${said.unchecked}.` : `Reply: ${said.chars} of ${cfg.replyLimit} characters${said.over ? ', over the limit. Recorded, not refused' : ''}.`);
   if (stage.verdict) console.log(verdict === 'pass' ? 'Verdict: pass.' : 'Verdict: fail. The stages after this one wait, and the run cannot be accepted, until it passes. Show the user the findings, begin again the stage of the role that did the work, then begin this stage again.');
   for (const s of cfg.stages) { const need = requiredAgain(run, s); if (need.length) console.log(`Stage ${s.id} was left out, but it is required now: ${need.slice(0, 20).join(', ')} changed.`); }
   if (stage.gateAfter) console.log(`Next: gate ${stage.gateAfter}. Show the user: ${cfg.gates[stage.gateAfter].shows}`);
@@ -447,8 +491,12 @@ const commands = {
     writeJson(path.join(run.dir, 'flags', `${stage.id}.${n}.json`), { stage: stage.id, text });
     console.log('Flag recorded. Stop and tell the user.');
   },
-  accept() {
+  accept(...rest) {
     const run = current(), problems = [];
+    // D68: only the user allows a file changed outside every stage, from a terminal. The hook refuses this option to the main session.
+    const allowNow = rest.flatMap((a, i) => (a === '--allow' && rest[i + 1] ? [rest[i + 1].replace(/^\.\//, '')] : []));
+    if (rest.includes('--allow') && !allowNow.length) fail('Name the file: accept --allow <file> [--allow <file> ...]', 64);
+    if (allowNow.length) { run.state.allowed = [...new Set([...(run.state.allowed || []), ...allowNow])].sort(); save(run); }
     const lastStage = cfg.stages.at(-1).id, between = [];
     const out = [];
     for (const s of cfg.stages) {
@@ -467,6 +515,9 @@ const commands = {
     }
     const last = path.join(run.dir, 'snapshots', 'last.json');
     if (fs.existsSync(last)) { const a = readJson(last), b = snapshot(); between.push(...[...new Set([...Object.keys(a), ...Object.keys(b)])].filter((f) => a[f] !== b[f])); }
+    const allowed = new Set(run.state.allowed || []), script = path.relative(project, fileURLToPath(import.meta.url)).split(path.sep).join('/');
+    const loose = [...new Set(between)].filter((f) => !allowed.has(f)).sort();
+    problems.push(...loose.map((f) => `changed outside any stage: ${f}. No role's stage owns this change. Show the user \`git diff -- ${f}\` and this command; only the user runs it, in a terminal: node ${script} accept --allow ${f}`));
     problems.push(...auditProblems(run));
     if (problems.length) fail(`The run cannot be accepted:\n- ${problems.join('\n- ')}`);
     run.state.status = 'accepted'; run.state.finished = new Date().toISOString(); save(run);
@@ -474,7 +525,7 @@ const commands = {
     const together = overlaps(run);
     if (cfg.stages.some((s) => s.group)) console.log(together.length ? `Ran at the same time: ${together.join('; ')}` : 'No stages ran at the same time in this run. Do not tell the user that any did.');
     if (out.length) console.log(`Left out of this run: ${out.join('; ')}`);
-    if (between.length) console.log(`Note: these files changed outside any role's stage: ${[...new Set(between)].sort().slice(0, 40).join(', ')}`);
+    if (allowed.size) console.log(`Changed outside any stage and allowed by the user: ${[...allowed].join(', ')}. Name each in your summary.`);
     console.log(run.state.solo
       ? `Run ${run.id} accepted in solo mode: every stage that ran has a receipt, every verdict is pass and every gate is approved. No policy hook or separate role agent was used, so nothing was enforced.`
       : `Run ${run.id} accepted: every stage that ran has a receipt, every verdict is pass, every gate is approved, and the log is intact.`);
@@ -526,8 +577,8 @@ const commands = {
       if (!pick || !/^[A-Za-z0-9-]+$/.test(pick) || !fs.existsSync(path.join(runsDir, pick, 'run.json'))) fail('No run was found to report on.');
       run = { id: pick, dir: path.join(runsDir, pick), state: readJson(path.join(runsDir, pick, 'run.json')) };
     } else run = current();
-    const dir = given ? path.resolve(given) : path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects', path.resolve(project).replace(/[^A-Za-z0-9]/g, '-'));
-    const out = { run: run.id, takenAt: new Date().toISOString(), rows: [], total: null };
+    const dir = given ? path.resolve(given) : recordsDir();
+    const out = { run: run.id, takenAt: new Date().toISOString(), rows: [], total: null, allowedFiles: run.state.allowed || [] };
     if (!fs.existsSync(dir)) out.unavailable = 'the host keeps no agent records where this script looks for them';
     else try { out.rows = usageRows(run, dir); } catch (e) { out.unavailable = `the host's records could not be read: ${e.message}`; }
     const measured = out.rows.filter((r) => r.source === 'measured');

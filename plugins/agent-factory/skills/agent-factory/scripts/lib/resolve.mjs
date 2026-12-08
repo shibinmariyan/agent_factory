@@ -3,7 +3,7 @@ import { classify } from './classify.mjs';
 import { factoryVersion } from './catalog.mjs';
 
 export const CATEGORIES = ['read', 'local-write', 'vcs-local', 'vcs-remote', 'package-install', 'network', 'outbound-message',
-  'spend', 'deploy', 'publish', 'delete-outside-scope', 'privilege-change', 'secret-access'];
+  'spend', 'deploy', 'publish', 'database', 'delete-outside-scope', 'privilege-change', 'secret-access'];
 const LEVELS = ['allowed', 'gated', 'forbidden'];
 const BASELINE = Object.fromEntries(CATEGORIES.map((c) => [c,
   ['read', 'local-write', 'vcs-local'].includes(c) ? 'allowed' : ['privilege-change', 'secret-access'].includes(c) ? 'forbidden' : 'gated']));

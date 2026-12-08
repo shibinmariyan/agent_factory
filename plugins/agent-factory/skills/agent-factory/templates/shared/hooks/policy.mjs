@@ -4,9 +4,10 @@
 // Limits: shell commands are matched against patterns, so an obfuscated command can avoid the match.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { makeClassifier } from './classify.mjs';
+import { makeClassifier, segments, normalise } from './classify.mjs';
 
 const READ_TOOLS = new Set(['Read', 'Glob', 'Grep', 'LS', 'NotebookRead']);
 const EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
@@ -33,10 +34,18 @@ export function globToRegExp(glob) {
 // A git command that records a commit: commit, merge, cherry-pick, revert or am, after any of git's own options.
 // A git call that sets a setting or an identity: `git config` that is not a plain read, `git -c`, or an identity variable.
 const GIT_SETS = /(^|[\s;&|(])git(\s+(-C\s+\S+|--?[A-Za-z][\w-]*(=\S+)?))*\s+config(?=\s|$)(?![^;&|]*\s(--get(-all|-regexp)?|--list|-l)(\s|$))|(^|[\s;&|(])git(\s+-C\s+\S+)*\s+-c(\s|$)|GIT_(AUTHOR|COMMITTER)_(NAME|EMAIL)=/;
+// The user's instruction files. Any member may read them; none may change, move or delete them (D61).
+const CLAUDE_FILE = /(^|[\s/=>:])CLAUDE(\.local)?\.md(\s|$)/i;
+const READS_ONLY = /^(cat|head|tail|grep|egrep|fgrep|rg|wc|ls|stat|file|diff|cmp|less|more|git (log|show|diff|status|blame))(\s|$)/;
+const CLAUDE_DIR = /(^|\/)\.claude(\/|$)/;
+// During a run the main session's shell is a short list (D67): reading, and the git commands the stages name. The run script is checked apart.
+const MAIN_SHELL = /^(cat|head|tail|grep|egrep|fgrep|rg|wc|ls|stat|file|diff|cmp|pwd|cd|which|command -v|node (--version|-v)|git (status|diff|log|show|blame|rev-parse|ls-files|add|commit|worktree list|config (--get|--list|-l)|branch --show-current|branch -m \S+|switch -c \S+|checkout -b \S+))(\s|$)/;
+const REDIRECT = /(^|[^0-9&])>(?!&)|[0-9]>(?!&[0-9]|\s*\/dev\/null)|<\(|\btee\b/;
+const MAIN_EDIT = 'During a run the main session changes no file with a file tool, except `plan.md` and `decisions.md` in the run folder. A change to a project file goes to the role that owns it.';
 const COMMITS = /(^|[\s;&|(])git(\s+(-[Cc]\s+\S+|--?[A-Za-z][\w-]*(=\S+)?))*\s+(commit|merge|cherry-pick|revert|am)(\s|$)/;
 
 /** Decides one call. Pure: no file access. `run` is the active run id or null. `state` is the run's record and the current branch, read by the caller when the pack limits commits. Returns { decision, reason, categories, caller } or null to pass. */
-export function decide(policy, input, projectDir, run, real = (p) => p, state = null) {
+export function decide(policy, input, projectDir, run, real = (p) => p, state = null, packRoots = []) {
   const tool = String(input.tool_name || '');
   const args = input.tool_input || {};
   const type = input.agent_type;
@@ -56,6 +65,12 @@ export function decide(policy, input, projectDir, run, real = (p) => p, state = 
   const rel = (p) => path.relative(projectDir, real(path.resolve(projectDir, String(p)))).split(path.sep).join('/');
   const any = (list, s) => list.some((p) => new RegExp(p, 'i').test(s));
   const runBase = `.agent-factory/runs/${policy.pack}/`;
+  const inPack = (abs) => packRoots.some((root) => root.startsWith('/') && (abs === root || abs.startsWith(`${root}/`)));
+  // A `.claude` folder, in the project or anywhere else (D61). The pack's own installed files are the one exception, for reading.
+  const claudeDir = (p, forRead) => {
+    const abs = real(path.resolve(projectDir, String(p))), r = rel(p);
+    return r && !r.startsWith('..') ? CLAUDE_DIR.test(r) : CLAUDE_DIR.test(abs.split(path.sep).join('/')) && !(forRead && inPack(abs));
+  };
 
   if (SPAWN_TOOLS.has(tool)) {
     if (caller !== 'orchestrator') return deny('A role may not start another agent.');
@@ -76,10 +91,19 @@ export function decide(policy, input, projectDir, run, real = (p) => p, state = 
     cats.add('read');
     const p = args.file_path ?? args.path ?? args.notebook_path ?? '';
     if (p && any(policy.secretPaths, ` ${rel(p)}`)) cats.add('secret-access');
+    if (p && claudeDir(p, true)) cats.add('secret-access');
+    // A search limited to secret files by its file pattern reads them as surely as opening one.
+    const glob = tool === 'Grep' && typeof args.glob === 'string' ? args.glob : '';
+    if (glob && [glob.replace(/[*?]/g, ''), glob.replace(/[*?]+/g, 'x')].some((g) => any(policy.secretPaths, ` ${g}`))) cats.add('secret-access');
   } else if (EDIT_TOOLS.has(tool)) {
     cats.add('local-write');
     const r = rel(args.file_path ?? args.notebook_path ?? '');
-    if (!r || r.startsWith('..')) cats.add('delete-outside-scope');
+    // The main session changes no file during a run (D67). Its own notes in the run folder are the exception, checked below.
+    if (caller === 'orchestrator' && run && !r.startsWith(runBase)) return deny(MAIN_EDIT);
+    if (!r || r.startsWith('..')) {
+      cats.add('delete-outside-scope');
+      if (r && (claudeDir(args.file_path ?? args.notebook_path, false) || any(policy.protectedPaths, r))) cats.add('privilege-change');
+    }
     else if (any(policy.protectedPaths, r)) cats.add('privilege-change');
     else if (policy.forbiddenPaths.some((g) => globToRegExp(g).test(r))) return deny(`${r} is under a path your organisation's policy forbids changing.`);
     else if (r.startsWith(runBase)) {
@@ -96,18 +120,26 @@ export function decide(policy, input, projectDir, run, real = (p) => p, state = 
       }
       if (policy.handoffs && /\/(inbox|handoffs)\//.test(inside)) return deny('A stage\'s handoff is written by its role into the inbox and copied by the run script, never by the orchestrator. If it is missing or wrong, begin the stage again.');
       if (/\/(approvals|receipts|log|snapshots)\/|\/run\.json$|\/ACTIVE$/.test(inside)) return deny('Approvals, receipts, snapshots and the log are written only by the pack\'s scripts.');
+      if (run && !(new RegExp(`^/${run}/(plan|decisions)\\.md$`).test(inside) || (!policy.handoffs && new RegExp(`^/${run}/handoffs/[A-Za-z0-9-]+\\.json$`).test(inside)))) return deny(MAIN_EDIT);
     } else if (who.writePaths && !who.writePaths.some((g) => globToRegExp(g).test(r))) {
       return deny(`${r} is outside this role's write paths (${who.writePaths.join(', ') || 'none: the role is read-only'}).`);
     }
     if (any(policy.secretPaths, ` ${r}`)) cats.add('secret-access');
   } else if (tool === 'Bash') {
-    const c = makeClassifier(policy)(args.command ?? '');
+    // The pack's own folder may sit under `.claude` when installed. Its path is not a reach into the user's Claude files.
+    const shown = packRoots.reduce((text, root) => text.split(root).join('/PACK'), String(args.command ?? ''));
+    const c = makeClassifier(policy)(shown);
     c.categories.forEach((k) => cats.add(k));
     const plain = String(args.command ?? '').replace(/["'\\]/g, '');
     const touchesRun = /run\.mjs|\.agent-factory|(^|[\s/])(approvals|receipts|snapshots)(\/|\s|$)|audit\.jsonl|run\.json|(^|[\s/])ACTIVE(\s|$)/.test(plain);
     if (touchesRun && caller !== 'orchestrator') return deny('A role does not run the pack\'s run script or touch the run folder through the shell.');
+    if (touchesRun && /\baccept\b[^;|&]*--allow\b/.test(plain)) return deny('`accept --allow` is the user\'s alone, run in a terminal. Show the user the file\'s diff and the exact command, and wait.');
     // The orchestrator may run the run script, as one plain command and nothing else.
     if (touchesRun && !/^\s*node\s+[^\s;|&<>$`()]*run\.mjs(\s+[\p{L}\p{N}._@:-]+)*\s*$/u.test(plain)) return deny('The run folder is changed only by the pack\'s run script, called as one plain command.');
+    for (const seg of segments(shown)) {
+      const n = normalise(seg).text;
+      if (CLAUDE_FILE.test(n) && (!READS_ONLY.test(n) || />/.test(seg))) return deny('`CLAUDE.md` and `CLAUDE.local.md` are the user\'s. No member of the team changes, moves or deletes them.');
+    }
     if (policy.commit && GIT_SETS.test(plain)) return deny('Git settings and the commit identity are the user\'s. Do not set or pass them. If a commit fails because no identity is set, stop and tell the user.');
     if (policy.commit && COMMITS.test(plain)) {
       const st = state?.stages?.[policy.commit.after];
@@ -115,6 +147,14 @@ export function decide(policy, input, projectDir, run, real = (p) => p, state = 
       if (!state.branch) return deny('No commit: the current branch could not be read.');
       if (policy.commit.protectedBranches.includes(state.branch)) return deny(`No commit on "${state.branch}". Work on a branch made for the task.`);
       if (policy.commit.branchPattern && !new RegExp(policy.commit.branchPattern).test(state.branch)) return deny(`No commit on "${state.branch}": a task branch here is named ${policy.commit.branchHint || policy.commit.branchPattern}. Rename it with \`git branch -m <name>\` and commit again.`);
+    }
+    if (caller === 'orchestrator' && run && !touchesRun) {
+      if (c.opaque) return deny('During a run the main session runs only plain commands: this one hides what it runs.');
+      for (const seg of segments(shown)) {
+        if (REDIRECT.test(seg.replace(/"[^"]*"|'[^']*'/g, ''))) return deny('During a run the main session does not write through the shell: no redirect into a file.');
+        const n = normalise(seg).text;
+        if (!MAIN_SHELL.test(n) || /\s--output(=|\s|$)/.test(n)) return deny(`During a run the main session runs only the run script, the git commands its stages name, and commands that read. Not allowed: ${n.split(/\s+/).slice(0, 2).join(' ')}.`);
+      }
     }
     if (c.opaque) return finish('gated', 'The command hides what it runs (inline code, a nested shell, or an option that starts another program).');
   } else if (Object.hasOwn(policy.tools, tool)) {
@@ -219,7 +259,11 @@ function main() {
       try { models = JSON.parse(fs.readFileSync(path.join(runsDir, run, 'models.json'), 'utf8')).roles || null; } catch (e) { if (e.code !== 'ENOENT') throw e; }
       state = { ...(state || {}), models };
     }
-    const d = decide(policy, input, fs.realpathSync(projectDir), run, realParent, state);
+    // The pack's own folder, in the forms a command may write it.
+    const packRoot = fs.realpathSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..'));
+    const home = os.homedir();
+    const packRoots = [packRoot, ...(home && packRoot.startsWith(`${home}/`) ? ['~', '$HOME', '${HOME}'].map((h) => h + packRoot.slice(home.length)) : [])];
+    const d = decide(policy, input, fs.realpathSync(projectDir), run, realParent, state, packRoots);
     if (!d) return;
     if (run) {
       audit(path.join(runsDir, run), {
