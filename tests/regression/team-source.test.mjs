@@ -21,7 +21,7 @@ test('team source: the pack generated from it passes every pack rule', () => {
   assert.deepEqual(errors(validatePack(PACK, loadCatalog())), []);
 });
 test('team source: the overlay files are present and carry no personal path', () => {
-  for (const f of ['README.md', 'SECURITY.md', 'GOVERNANCE.owasp.md']) {
+  for (const f of ['README.md', 'SECURITY.md', 'LIMITATIONS.md', 'CONTRIBUTING.md', 'GOVERNANCE.owasp.md']) {
     const text = fs.readFileSync(path.join(SRC, 'overlay', f), 'utf8');
     assert.ok(text.trim().length > 0, f);
     assert.doesNotMatch(text, /\/(home|Users)\/[A-Za-z0-9._-]+\//, f);
@@ -32,7 +32,7 @@ test('team source: the hand-written status line states the version and the count
   const spec = JSON.parse(fs.readFileSync(path.join(SRC, 'spec.json'), 'utf8'));
   const total = spec.resolved.controls.reduce((n, c) => n + (c.claims || []).length, 0);
   const readme = fs.readFileSync(path.join(SRC, 'overlay', 'README.md'), 'utf8');
-  assert.ok(readme.includes(`**Status: ${spec.identity.version}, pre-release. ${spec.resolved.belowMinimum} of its ${total} claims`), 'update the status line in overlay/README.md');
+  assert.ok(readme.includes(`This is version ${spec.identity.version}. ${spec.resolved.belowMinimum} of the pack's ${total} claims`), 'update the status line in overlay/README.md');
   assert.equal(spec.changelog[0].version, spec.identity.version);
   assert.doesNotMatch(fs.readFileSync(path.join(SRC, 'overlay', 'GOVERNANCE.owasp.md'), 'utf8'), /\| Enforced by/);
 });
