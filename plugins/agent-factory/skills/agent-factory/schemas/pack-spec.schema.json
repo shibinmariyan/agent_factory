@@ -1326,6 +1326,7 @@
         "spend",
         "deploy",
         "publish",
+        "database",
         "delete-outside-scope",
         "privilege-change",
         "secret-access"
@@ -1363,6 +1364,9 @@
           "$ref": "#/$defs/level"
         },
         "publish": {
+          "$ref": "#/$defs/level"
+        },
+        "database": {
           "$ref": "#/$defs/level"
         },
         "delete-outside-scope": {

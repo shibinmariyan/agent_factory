@@ -125,7 +125,7 @@ Precedence: baseline → organisation → pack → role → task, each level onl
 
 ## 7. Action categories and matching
 
-Baseline levels: `read`, `local-write`, `vcs-local` allowed. `vcs-remote`, `package-install`, `network`, `outbound-message`, `spend`, `deploy`, `publish`, `delete-outside-scope` gated. `privilege-change`, `secret-access` forbidden. (`delete-outside-scope` has no default in `CLAUDE.md`; gated is `Recommended`.) A role with empty write paths has `local-write` forbidden.
+Baseline levels: `read`, `local-write`, `vcs-local` allowed. `vcs-remote`, `package-install`, `network`, `outbound-message`, `spend`, `deploy`, `publish`, `database` (D61), `delete-outside-scope` gated. `privilege-change`, `secret-access` forbidden. (`delete-outside-scope` has no default in `CLAUDE.md`; gated is `Recommended`.) A role with empty write paths has `local-write` forbidden.
 
 The hook classifies a call as follows; the most restrictive category found wins.
 

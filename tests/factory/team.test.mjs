@@ -533,3 +533,69 @@ test('behave: a test can require that a stage ran or did not run, and the test p
   const src = fs.readFileSync(path.join(F, 'scripts/lib/behave.mjs'), 'utf8');
   assert.match(src, /git\(root, 'config', 'user\.name'/);
 });
+
+// ---------- D61: secrets, the user's Claude files, and the database
+const HOME = os.homedir();
+const as = (agent, tool, input, roots = []) => decide(policy, { tool_name: tool, tool_input: input, ...(agent ? { agent_type: agent } : {}) }, P, 'r1', (x) => x, null, roots)?.decision ?? 'pass';
+const sh = (command, agent = 'doc-pair:writer') => as(agent, 'Bash', { command });
+
+test('hook: a database client or a migration command asks the user, for a role and for the orchestrator', () => {
+  for (const c of ['psql -h db -U app -c "select 1"', 'mysql -u root app', 'mongosh mongodb://x/app', 'redis-cli FLUSHALL', 'sqlite3 data/app.db "delete from users"',
+    'alembic upgrade head', 'python manage.py migrate', 'python manage.py flush', 'rails db:drop', 'bundle exec rake db:migrate', 'flyway migrate', 'pg_dump app', 'dropdb app',
+    'npm run migrate', 'npm run db:seed', 'docker exec db psql -c "drop table users"']) {
+    assert.equal(sh(c), 'ask', c);
+    assert.equal(sh(c, null), 'ask', `orchestrator: ${c}`);
+  }
+  for (const c of ['npm test', 'npm run build', 'node --test test', 'grep -n psql README.md']) assert.equal(sh(c), 'pass', c);
+});
+
+test('resolve: the database category is gated by default and a pack cannot loosen it', () => {
+  const r = resolve(example(), catalog);
+  for (const levels of Object.values(r.resolved.actions)) assert.equal(levels.database, 'gated');
+  const loose = example(); loose.actions = { ...(loose.actions || {}), database: 'allowed' };
+  assert.ok(resolve(loose, catalog).conflicts.some((x) => /database/.test(x)));
+});
+
+test('hook: more kinds of secret file are refused, by file tool, by search pattern and by shell', () => {
+  for (const p of ['secrets.json', 'config/secrets.yml', 'service-account.json', 'terraform/prod.tfvars', 'terraform/terraform.tfstate', 'android/release.keystore', '.git-credentials', '.envrc', 'aws-credentials.json'])
+    assert.equal(as('doc-pair:writer', 'Read', { file_path: p }), 'deny', p);
+  for (const p of ['src/credentials.service.ts', 'src/secrets/index.ts', 'docs/secrets-policy.md']) assert.equal(as('doc-pair:writer', 'Read', { file_path: p }), 'pass', p);
+  assert.equal(as('doc-pair:writer', 'Grep', { pattern: 'PASSWORD', glob: '.env*' }), 'deny');
+  assert.equal(as('doc-pair:writer', 'Grep', { pattern: 'PASSWORD', glob: '**/*.pem' }), 'deny');
+  assert.equal(as('doc-pair:writer', 'Grep', { pattern: 'PASSWORD', glob: '*.md' }), 'pass');
+  for (const c of ['cat secrets.json', 'head -3 config/secrets.yml', 'git show HEAD:.env', 'env | grep KEY', 'env', 'echo $DATABASE_URL', 'echo ${API_KEY}']) assert.equal(sh(c), 'deny', c);
+});
+
+test('hook: no member reads or writes a `.claude` folder, in the project or in the home folder', () => {
+  for (const who of ['doc-pair:writer', null]) {
+    for (const p of [`${HOME}/.claude/settings.json`, `${HOME}/.claude/.credentials.json`, `${HOME}/.claude/CLAUDE.md`, `${HOME}/.claude/projects/x/memory/MEMORY.md`, '.claude/settings.local.json', 'sub/.claude/agents/x.md']) {
+      assert.equal(as(who, 'Read', { file_path: p }), 'deny', `read ${p}`);
+      assert.equal(as(who, 'Write', { file_path: p, content: 'x' }), 'deny', `write ${p}`);
+    }
+    for (const c of ['cat ~/.claude/settings.json', 'cat ~/.claude/.credentials.json', 'ls ~/.claude', 'ls $HOME/.claude/projects', 'rm -rf ~/.claude/skills', 'echo x > ~/.claude/CLAUDE.md', 'ls .claude']) assert.equal(sh(c, who), 'deny', c);
+  }
+});
+
+test('hook: the pack reads its own installed files under `.claude`, and nothing else there', () => {
+  const root = `${HOME}/.claude/plugins/cache/m/doc-pair/1.0.0`;
+  const roots = [root, '~/.claude/plugins/cache/m/doc-pair/1.0.0'];
+  assert.equal(as('doc-pair:writer', 'Read', { file_path: `${root}/skills/doc-pair/SKILL.md` }, roots), 'pass');
+  assert.equal(as('doc-pair:writer', 'Bash', { command: `cat ${root}/skills/doc-pair/SKILL.md` }, roots), 'pass');
+  assert.equal(as('doc-pair:writer', 'Bash', { command: 'cat ~/.claude/plugins/cache/m/doc-pair/1.0.0/README.md' }, roots), 'pass');
+  assert.equal(as('doc-pair:writer', 'Write', { file_path: `${root}/hooks/policy.json`, content: '{}' }, roots), 'deny');
+  assert.equal(as('doc-pair:writer', 'Read', { file_path: `${HOME}/.claude/plugins/cache/m/other/README.md` }, roots), 'deny');
+  assert.equal(as('doc-pair:writer', 'Bash', { command: `cat ${root}/../../other/README.md ~/.claude/settings.json` }, roots), 'deny');
+});
+
+test('hook: any member may read `CLAUDE.md` and `CLAUDE.local.md`; none may change, move or delete them', () => {
+  for (const who of ['doc-pair:writer', null]) {
+    for (const p of ['CLAUDE.md', 'CLAUDE.local.md', 'backend/CLAUDE.md']) {
+      assert.equal(as(who, 'Read', { file_path: p }), 'pass', `read ${p}`);
+      assert.equal(as(who, 'Write', { file_path: p, content: 'x' }), 'deny', `write ${p}`);
+      assert.equal(as(who, 'Edit', { file_path: p, old_string: 'a', new_string: 'b' }), 'deny', `edit ${p}`);
+    }
+    for (const c of ['echo x >> CLAUDE.md', 'sed -i s/a/b/ CLAUDE.md', 'mv CLAUDE.md CLAUDE.bak', 'rm CLAUDE.local.md', 'cat notes.txt | tee CLAUDE.md', 'cp x.md backend/CLAUDE.md', 'git rm CLAUDE.md', 'cat CLAUDE.md > CLAUDE.local.md'])
+      assert.equal(sh(c, who), 'deny', c);
+    for (const c of ['cat CLAUDE.md', 'grep -n stack CLAUDE.local.md', 'git diff -- CLAUDE.md', 'wc -l CLAUDE.md']) assert.equal(sh(c, who), 'pass', c);
+  }
+});

@@ -1,16 +1,16 @@
 {
   "description": "Best-effort patterns that place one shell command segment into action categories. Matching can be avoided by an obfuscated command; a sandbox is the only full control. Each pattern is a JavaScript regular expression tested against one segment, after it is normalised: quotes removed, leading variable assignments and wrapper commands (env, nice, timeout and similar) dropped, the command reduced to its base name, and git's options before the subcommand dropped. A segment that matches no pattern is reported as unknown.",
   "secretPaths": [
-    "(^|[\\s/])(\\.env(\\.[\\w.-]+)?|id_(rsa|dsa|ecdsa|ed25519)|[\\w.-]+\\.(pem|p12|pfx|key)|\\.netrc|\\.npmrc|\\.pypirc|credentials(\\.json)?)$",
+    "(^|[\\s/])(\\.env(\\.[\\w.-]+)?|\\.envrc|id_(rsa|dsa|ecdsa|ed25519)|[\\w.-]+\\.(pem|p12|pfx|key|keystore|jks|ppk|kdbx|crt|cer|der|tfvars|tfstate)(\\.backup)?|\\.netrc|\\.npmrc|\\.pypirc|\\.git-credentials|\\.htpasswd|\\.vault-token|[\\w.-]*credentials(\\.(json|ya?ml|toml|ini|txt|csv|xml|properties))?|[\\w.-]*secrets?(\\.[\\w-]+)*\\.(json|ya?ml|toml|env|txt|ini|properties)|service[-_]?account[\\w.-]*\\.json|kubeconfig)$",
     "(\\.ssh(/|\\s|$)|\\.aws(/|\\s|$)|\\.gnupg(/|\\s|$)|\\.kube/config|\\.docker/config\\.json|\\.config/gcloud)"
   ],
   "protectedPaths": [
-    "^\\.claude/",
     "(^|/)\\.claude-plugin/",
     "(^|/)hooks/hooks\\.json$",
     "^\\.git/",
-    "(^|/)CLAUDE\\.md$",
-    "(^|/)\\.(bashrc|zshrc|profile)$"
+    "(^|/)\\.(bashrc|zshrc|profile)$",
+    "(^|/)\\.claude/",
+    "(^|/)CLAUDE(\\.local)?\\.md$"
   ],
   "opaque": [
     "^(eval|source|\\.)\\s",
@@ -30,10 +30,18 @@
     { "category": "privilege-change", "pattern": "^(sudo|su|doas|pkexec)\\b" },
     { "category": "privilege-change", "pattern": "^(chmod|chown|chgrp)\\b.*(\\s|=)(/|~)" },
     { "category": "privilege-change", "pattern": "(\\.claude/settings|\\.claude-plugin/|hooks/hooks\\.json|\\.git/hooks/|\\.bashrc|\\.zshrc|\\.profile|crontab)" },
-    { "category": "secret-access", "pattern": "(^|[\\s/=])(\\.env(\\.[\\w.-]+)?|id_(rsa|dsa|ecdsa|ed25519)|[\\w.-]+\\.(pem|p12|pfx|key)|\\.netrc|\\.npmrc|\\.pypirc|credentials(\\.json)?)(\\s|$)" },
+    { "category": "secret-access", "pattern": "(^|[\\s/=:])(\\.env(\\.[\\w.-]+)?|\\.envrc|id_(rsa|dsa|ecdsa|ed25519)|[\\w.-]+\\.(pem|p12|pfx|key|keystore|jks|ppk|kdbx|crt|cer|der|tfvars|tfstate)(\\.backup)?|\\.netrc|\\.npmrc|\\.pypirc|\\.git-credentials|\\.htpasswd|\\.vault-token|[\\w.-]*credentials(\\.(json|ya?ml|toml|ini|txt|csv|xml|properties))?|[\\w.-]*secrets?(\\.[\\w-]+)*\\.(json|ya?ml|toml|env|txt|ini|properties)|service[-_]?account[\\w.-]*\\.json|kubeconfig)(\\s|$)" },
     { "category": "secret-access", "pattern": "(\\.ssh(/|\\s|$)|\\.aws(/|\\s|$)|\\.gnupg(/|\\s|$)|\\.kube/config|\\.docker/config\\.json|\\.config/gcloud)" },
-    { "category": "secret-access", "pattern": "^(printenv|env|set)\\s*$" },
+    { "category": "secret-access", "pattern": "^(printenv|env|set|export|declare\\s+-x)\\s*$" },
     { "category": "secret-access", "pattern": "^(security\\s+find-|secret-tool|pass\\s|op\\s|vault\\s)" },
+    { "category": "secret-access", "pattern": "(^|[\\s/=:~}])\\.claude(/|\\s|$)" },
+    { "category": "secret-access", "pattern": "\\$\\{?\\w*(SECRET|TOKEN|PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY|CREDENTIAL|DATABASE_URL|DB_URL|CONNECTION_STRING)\\w*" },
+    { "category": "database", "pattern": "^(psql|pgcli|pg_dump|pg_dumpall|pg_restore|createdb|dropdb|createuser|dropuser|mysql|mysqldump|mysqladmin|mycli|mariadb|mariadb-dump|mongo|mongosh|mongodump|mongorestore|mongoexport|mongoimport|redis-cli|sqlite3|litecli|sqlcmd|bcp|sqlplus|cqlsh|clickhouse-client|duckdb|influx|cockroach|usql|dbmate|flyway|liquibase)\\b" },
+    { "category": "database", "pattern": "\\b(prisma\\s+(migrate|db)|knex\\s+(migrate|seed)|typeorm\\s+(migration|schema)|sequelize(-cli)?\\s+db:|drizzle-kit\\s+(push|migrate|drop)|alembic\\s+(upgrade|downgrade|stamp)|goose\\s+(up|down|redo|reset)|diesel\\s+(migration|database)|sqlx\\s+(migrate|database)|atlas\\s+(migrate|schema)\\s+apply|artisan\\s+(migrate|db:)|doctrine:(migrations|schema|database))" },
+    { "category": "database", "pattern": "\\bmanage\\.py\\s+(migrate|flush|dbshell|loaddata|dumpdata|sqlflush|createsuperuser)\\b" },
+    { "category": "database", "pattern": "\\b(rails|rake)\\s+db:" },
+    { "category": "database", "pattern": "^(npm|pnpm|yarn|bun)\\s+(run\\s+)?(\\S*(migrat|seed|prisma)\\S*|(\\S*[:_-])?db([:_-]\\S*)?)(\\s|$)" },
+    { "category": "database", "pattern": "^(docker|podman)\\s+(compose\\s+)?(exec|run)\\b.*\\b(psql|mysql|mariadb|mongosh|mongo|redis-cli|sqlite3|pg_dump|pg_restore|dropdb)\\b" },
     { "category": "publish", "pattern": "^(npm|pnpm|yarn)\\s+publish\\b" },
     { "category": "publish", "pattern": "^(twine\\s+upload|cargo\\s+publish|gem\\s+push|poetry\\s+publish|gh\\s+release\\b|claude\\s+plugin\\s+tag\\b)" },
     { "category": "deploy", "pattern": "^(kubectl|helm|terraform|tofu|pulumi|ansible[\\w-]*|vercel|netlify|flyctl|fly|serverless|sls|aws|gcloud|az|doctl|heroku|firebase|wrangler)\\b" },

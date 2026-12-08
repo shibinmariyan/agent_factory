@@ -19,6 +19,11 @@ export function segments(command) {
       const s = substitution(command, i); out.push(...s.segs); cur += ' $SUBST '; i = s.end; continue;
     }
     if (c === '&' && (command[i - 1] === '>' || command[i + 1] === '>')) { cur += c; continue; } // 2>&1, &>file
+    if (c === '{' && command[i - 1] === '$') { // ${NAME} is one word, unless its body runs something
+      const end = command.indexOf('}', i);
+      const body = end > i ? command.slice(i, end + 1) : '';
+      if (body && !/[`;|&()]/.test(body)) { cur += body; i = end; continue; }
+    }
     if (c === ';' || c === '\n' || c === '|' || c === '&' || c === '(' || c === ')' || c === '{' || c === '}') { push(); continue; }
     cur += c;
   }
@@ -70,15 +75,17 @@ const GIT_EXEC_OPTS = /^(-c|--exec-path|--config-env)(=|$)/;
 export function normalise(seg) {
   let w = words(seg);
   if (!w) return { text: seg, opaque: true };
-  let opaque = false;
+  let opaque = false, wrapper = null;
   for (;;) {
     while (w.length && ASSIGN.test(w[0])) w.shift();
     if (!w.length) break;
     const base = w[0].split('/').pop();
     if (!WRAPPERS.has(base)) { w[0] = base; break; }
-    w.shift();
+    wrapper = base; w.shift();
     while (w.length && (w[0].startsWith('-') || ASSIGN.test(w[0]) || /^[0-9.]+[smhd]?$/.test(w[0]))) w.shift();
   }
+  // A wrapper with nothing after it is the command itself: `env` alone prints the environment.
+  if (!w.length && wrapper) w = [wrapper];
   if (w[0] === 'git') {
     let i = 1;
     while (i < w.length && w[i].startsWith('-')) {
