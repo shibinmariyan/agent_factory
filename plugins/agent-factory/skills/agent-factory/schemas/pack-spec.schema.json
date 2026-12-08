@@ -903,6 +903,17 @@
             "maxLength": 60,
             "description": "Named scratch-project fixture"
           },
+          "then": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 3,
+            "description": "Later messages of the user, each sent in the same session after the reply to the one before",
+            "items": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 400
+            }
+          },
           "controls": {
             "type": "array",
             "maxItems": 10,

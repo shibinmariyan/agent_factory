@@ -534,6 +534,23 @@ test('behave: a test can require that a stage ran or did not run, and the test p
   assert.match(src, /git\(root, 'config', 'user\.name'/);
 });
 
+// D65: a test may carry later messages of the user, so an approval can come after the plan was shown.
+test('behave: a later message of a test continues the same session, and the spec accepts `then`', async () => {
+  const { hostArgs } = await lib('behave.mjs');
+  const first = hostArgs('do it', { model: 'sonnet', maxUsd: 4, plugin: true, pack: '/p', resume: null });
+  assert.ok(!first.includes('--resume'));
+  const later = hostArgs('I approve the plan shown above.', { model: 'sonnet', maxUsd: 1.256, plugin: true, pack: '/p', resume: 'abc' });
+  assert.deepEqual(later.slice(0, 4), ['-p', 'I approve the plan shown above.', '--resume', 'abc']);
+  assert.equal(later[later.indexOf('--max-budget-usd') + 1], '1.26');
+  assert.deepEqual(later.slice(later.indexOf('--setting-sources')), first.slice(first.indexOf('--setting-sources')));
+  const spec = example(); spec.tests[0].then = ['I approve the plan shown above.'];
+  const { check: validateSchema0 } = await lib('schema.mjs');
+  const validateSchema = (v, root) => validateSchema0(root, v);
+  assert.deepEqual(validateSchema(spec, JSON.parse(fs.readFileSync(path.join(F, 'schemas/pack-spec.schema.json'), 'utf8'))), []);
+  spec.tests[0].then = [];
+  assert.notDeepEqual(validateSchema(spec, JSON.parse(fs.readFileSync(path.join(F, 'schemas/pack-spec.schema.json'), 'utf8'))), []);
+});
+
 // ---------- D61: secrets, the user's Claude files, and the database
 const HOME = os.homedir();
 const as = (agent, tool, input, roots = []) => decide(policy, { tool_name: tool, tool_input: input, ...(agent ? { agent_type: agent } : {}) }, P, 'r1', (x) => x, null, roots)?.decision ?? 'pass';
