@@ -9,7 +9,7 @@
         "This work was numbered 0.4.0-pre.2 before release. Nothing was published under that number.",
         "5 of the 58 claims are below their minimum. This is still a pre-release."
       ],
-      "version": "0.4.1-pre.1"
+      "version": "0.4.0-pre.2"
     },
     {
       "lines": [
@@ -938,7 +938,7 @@
     "name": "enterprise-software-engineering-team",
     "owner": "enterprise-software-engineering-team maintainers",
     "repository": "shibinmariyan/enterprise-software-engineering-team",
-    "version": "0.4.1-pre.1"
+    "version": "0.4.0-pre.2"
   },
   "job": {
     "input": "A development request in plain language, optionally with a ticket id and the name of a branch to stay on.",
