@@ -1,0 +1,128 @@
+{
+  "id": "20261208052512-9343d8",
+  "pack": "enterprise-software-engineering-team",
+  "status": "active",
+  "solo": false,
+  "started": "2026-12-08T05:25:12.927Z",
+  "stages": {
+    "onboarding": {
+      "status": "done",
+      "retries": 0,
+      "fixCycles": 0,
+      "spans": [
+        {
+          "began": "2026-12-08T05:25:17.972Z",
+          "kind": "first work",
+          "ended": "2026-12-08T05:26:31.130Z"
+        }
+      ],
+      "ranWith": []
+    },
+    "test-plan": {
+      "status": "done",
+      "retries": 0,
+      "fixCycles": 0,
+      "spans": [
+        {
+          "began": "2026-12-08T05:27:03.571Z",
+          "kind": "first work",
+          "ended": "2026-12-08T05:27:38.497Z"
+        }
+      ],
+      "changedBefore": [],
+      "ranWith": []
+    },
+    "backend": {
+      "status": "done",
+      "retries": 0,
+      "fixCycles": 0,
+      "spans": [
+        {
+          "began": "2026-12-08T05:28:07.092Z",
+          "kind": "first work",
+          "ended": "2026-12-08T05:28:39.289Z"
+        }
+      ],
+      "changedBefore": [],
+      "ranWith": []
+    },
+    "security-review": {
+      "status": "done",
+      "retries": 0,
+      "fixCycles": 0,
+      "spans": [
+        {
+          "began": "2026-12-08T05:28:39.294Z",
+          "kind": "first work",
+          "ended": "2026-12-08T05:29:20.588Z"
+        }
+      ],
+      "changedBefore": [],
+      "ranWith": [],
+      "verdict": "pass"
+    },
+    "qa": {
+      "status": "done",
+      "retries": 0,
+      "fixCycles": 1,
+      "spans": [
+        {
+          "began": "2026-12-08T05:29:20.594Z",
+          "kind": "first work",
+          "ended": "2026-12-08T05:30:26.240Z"
+        },
+        {
+          "began": "2026-12-08T05:30:39.275Z",
+          "kind": "fix cycle 1",
+          "ended": "2026-12-08T05:31:15.391Z"
+        }
+      ],
+      "changedBefore": [],
+      "ranWith": [],
+      "verdict": "pass"
+    }
+  },
+  "logCount": 104,
+  "skipped": {
+    "requirements": {
+      "by": "Sam",
+      "why": "light backend only change with a stated expected result and no database or pipeline change",
+      "time": "2026-12-08T05:27:00.526Z"
+    },
+    "design": {
+      "by": "Sam",
+      "why": "light backend only change with a stated expected result and no database or pipeline change",
+      "time": "2026-12-08T05:27:00.526Z"
+    },
+    "db-assessment": {
+      "by": "Sam",
+      "why": "light backend only change with a stated expected result and no database or pipeline change",
+      "time": "2026-12-08T05:27:00.526Z"
+    },
+    "db-design": {
+      "by": "Sam",
+      "why": "light backend only change with a stated expected result and no database or pipeline change",
+      "time": "2026-12-08T05:27:00.526Z"
+    },
+    "db-alignment": {
+      "by": "Sam",
+      "why": "light backend only change with a stated expected result and no database or pipeline change",
+      "time": "2026-12-08T05:27:00.526Z"
+    },
+    "frontend": {
+      "by": "Sam",
+      "why": "light backend only change with a stated expected result and no database or pipeline change",
+      "time": "2026-12-08T05:27:00.526Z"
+    },
+    "infrastructure": {
+      "by": "Sam",
+      "why": "light backend only change with a stated expected result and no database or pipeline change",
+      "time": "2026-12-08T05:27:00.526Z"
+    },
+    "db-review": {
+      "by": "Sam",
+      "why": "light backend only change with a stated expected result and no database or pipeline change",
+      "time": "2026-12-08T05:27:00.526Z"
+    }
+  }
+}

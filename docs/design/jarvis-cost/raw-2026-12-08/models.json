@@ -1,0 +1,17 @@
+{
+  "orchestrator": "sonnet",
+  "hostMax": null,
+  "top": "sonnet",
+  "redone": false,
+  "collapsed": true,
+  "roles": {
+    "dum-e": "sonnet",
+    "edith": "sonnet",
+    "friday": "sonnet",
+    "griot": "sonnet",
+    "herbie": "sonnet",
+    "jocasta": "sonnet",
+    "karen": "sonnet",
+    "vision": "sonnet"
+  }
+}
