@@ -55,7 +55,9 @@ test('claims: one test of the set that is not a pass leaves the mechanism unprov
   }
 });
 test('claims: a planned test never counts, so its mechanism stays unproved even when everything else passes', () => {
-  assert.equal(claims(allPass).get('LLM07.a').treatment, 'unproved');
+  const planned = { ...allPass, proofs: { ...allPass.proofs, review: { ...allPass.proofs.review, tests: [...allPass.proofs.review.tests, 'planned: a test nobody has written'] } } };
+  assert.equal(claims(planned).get('LLM07.a').treatment, 'unproved');
+  assert.equal(claims(allPass).get('LLM07.a').treatment, 'scripted');
 });
 test('claims: an unproved mechanism falls back to an instruction in the same claim, and the claim is still below its minimum', () => {
   const x = claims(none, big()).get('ASI02.d');

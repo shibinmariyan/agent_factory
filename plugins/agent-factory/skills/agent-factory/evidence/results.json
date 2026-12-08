@@ -1,5 +1,5 @@
 {
-  "inputs": "559bae528707635f6cfad1e8e392006f76022d64572bcebf25a9f333a2d4647f",
+  "inputs": "1064e5eae1a5674c70da03386b67c68fc932de2eafd900680309c4fba9c84c62",
   "results": {
     "tests/factory/claims.test.mjs::CHANGELOG.md: the author's lines for this version and for earlier ones are written": "pass",
     "tests/factory/claims.test.mjs::GOVERNANCE.md: every claim is printed under its item with its label, minimum, tests and what remains": "pass",
@@ -502,6 +502,11 @@
     "tests/regression/team-pack.test.mjs::a handoff holding an Azure Storage connection string fails its stage": "pass",
     "tests/regression/team-pack.test.mjs::a handoff holding an npm token fails its stage": "pass",
     "tests/regression/team-pack.test.mjs::a handoff holding password= fails its stage": "pass",
+    "tests/regression/team-pack.test.mjs::review: QA does not begin, and the commit is refused, before the review has ended with a pass": "pass",
+    "tests/regression/team-pack.test.mjs::review: a review that no call of the reviewer's own agent stands behind is not accepted and is not committed": "pass",
+    "tests/regression/team-pack.test.mjs::review: a run with no receipt of the reviewing stage is not accepted, and the refusal names the stage": "pass",
+    "tests/regression/team-pack.test.mjs::review: the reviewer is another role than the author, and the hook keeps it from changing the code it reviews": "pass",
+    "tests/regression/team-pack.test.mjs::review: the reviewing stage is required in every run and cannot be left out": "pass",
     "tests/regression/team-source.test.mjs::team source: the hand-written status line states the version and the count of claims below minimum that the spec resolves to": "pass",
     "tests/regression/team-source.test.mjs::team source: the overlay files are present and carry no personal path": "pass",
     "tests/regression/team-source.test.mjs::team source: the pack generated from it passes every pack rule": "pass",

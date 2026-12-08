@@ -174,9 +174,13 @@
       ]
     },
     "review": {
-      "shows": "A run is not accepted without the receipt of the reviewing stage.",
+      "shows": "The reviewing stage cannot be left out, its role is not the author and cannot change the code, nothing after it starts before it has passed, and a run or a commit without the reviewer's receipt and the reviewer's own calls is refused.",
       "tests": [
-        "planned: a test that names the reviewing stage's receipt and fails acceptance without it"
+        "tests/regression/team-pack.test.mjs::review: the reviewing stage is required in every run and cannot be left out",
+        "tests/regression/team-pack.test.mjs::review: the reviewer is another role than the author, and the hook keeps it from changing the code it reviews",
+        "tests/regression/team-pack.test.mjs::review: QA does not begin, and the commit is refused, before the review has ended with a pass",
+        "tests/regression/team-pack.test.mjs::review: a run with no receipt of the reviewing stage is not accepted, and the refusal names the stage",
+        "tests/regression/team-pack.test.mjs::review: a review that no call of the reviewer's own agent stands behind is not accepted and is not committed"
       ]
     },
     "commit-secret-scan": {

@@ -2,6 +2,15 @@
   "changelog": [
     {
       "lines": [
+        "No file of the team changed. `GOVERNANCE.md` changed: five claims now have tests behind them.",
+        "From `unproved` to `scripted`: LLM07, LLM10, ASVS, OWASP Top 10 and CWE Top 25. Five tests now show that the security review cannot be left out, that its role is not the author and cannot change the code, that QA and the commit wait for its pass, and that a run or a commit is refused without the reviewer's receipt and the reviewer's own calls.",
+        "What the tests also showed: `end` of the review stage accepts a verdict that no call of the reviewer stands behind. QA may then begin. The commit and `accept` refuse it. This is stated under the claims.",
+        "5 of the 58 claims are below their minimum. This is still a pre-release."
+      ],
+      "version": "0.4.0-pre.2"
+    },
+    {
+      "lines": [
         "The roles are the same as in 0.3.0. The hook and the run script gain what is listed below.",
         "`GOVERNANCE.md` now splits each item into claims, one for each thing that could happen. A claim's label is that of its strongest control whose tests have a recorded pass, and an item takes the label of its weakest claim. Before, an item took the label of its strongest control, with no test result behind it.",
         "Most items are labelled lower than in 0.3.0. LLM06 and LLM08 stay `scripted`. No control was removed or weakened: the documents said more than the tests show.",
@@ -927,7 +936,7 @@
     "name": "enterprise-software-engineering-team",
     "owner": "enterprise-software-engineering-team maintainers",
     "repository": "shibinmariyan/enterprise-software-engineering-team",
-    "version": "0.4.0-pre.1"
+    "version": "0.4.0-pre.2"
   },
   "job": {
     "input": "A development request in plain language, optionally with a ticket id and the name of a branch to stay on.",
@@ -1241,7 +1250,7 @@
         "vcs-remote": "gated"
       }
     },
-    "belowMinimum": 10,
+    "belowMinimum": 5,
     "catalogVersion": "0.1.0",
     "controls": [
       {
@@ -2406,16 +2415,15 @@
         "treatment": "scripted"
       },
       {
-        "belowMinimum": 1,
+        "belowMinimum": 0,
         "claims": [
           {
-            "below": "unproved",
             "event": "A role's work is not reviewed by another role",
             "evidence": [
               {
-                "passed": 0,
+                "passed": 5,
                 "proof": "review",
-                "total": 1
+                "total": 5
               }
             ],
             "id": "LLM07.a",
@@ -2427,7 +2435,7 @@
             "sandbox": "not-tested",
             "severity": 2,
             "skillTreatment": "instruction-only",
-            "treatment": "unproved"
+            "treatment": "scripted"
           },
           {
             "event": "A document states something with no source",
@@ -2458,7 +2466,7 @@
           "review"
         ],
         "title": "Misinformation",
-        "treatment": "unproved"
+        "treatment": "instruction-only"
       },
       {
         "belowMinimum": 0,
@@ -2506,7 +2514,7 @@
         "treatment": "not-applicable"
       },
       {
-        "belowMinimum": 1,
+        "belowMinimum": 0,
         "claims": [
           {
             "event": "A handoff field is passed on unchecked",
@@ -2549,13 +2557,12 @@
             "treatment": "enforced"
           },
           {
-            "below": "unproved",
             "event": "Code is used without review by another role",
             "evidence": [
               {
-                "passed": 0,
+                "passed": 5,
                 "proof": "review",
-                "total": 1
+                "total": 5
               }
             ],
             "id": "LLM10.c",
@@ -2567,7 +2574,7 @@
             "sandbox": "not-tested",
             "severity": 2,
             "skillTreatment": "instruction-only",
-            "treatment": "unproved"
+            "treatment": "scripted"
           }
         ],
         "id": "LLM10:2026",
@@ -2585,10 +2592,10 @@
           "review"
         ],
         "title": "Improper Output Handling",
-        "treatment": "unproved"
+        "treatment": "scripted"
       },
       {
-        "belowMinimum": 1,
+        "belowMinimum": 0,
         "claims": [
           {
             "event": "The role is not told to apply the checklist",
@@ -2605,13 +2612,12 @@
             "treatment": "instruction-only"
           },
           {
-            "below": "unproved",
             "event": "The change is not reviewed against the checklist by another role",
             "evidence": [
               {
-                "passed": 0,
+                "passed": 5,
                 "proof": "review",
-                "total": 1
+                "total": 5
               }
             ],
             "id": "ASVS-5.0.0.b",
@@ -2623,7 +2629,7 @@
             "sandbox": "not-tested",
             "severity": 2,
             "skillTreatment": "instruction-only",
-            "treatment": "unproved"
+            "treatment": "scripted"
           }
         ],
         "id": "ASVS-5.0.0",
@@ -2638,10 +2644,10 @@
           "review"
         ],
         "title": "OWASP Application Security Verification Standard",
-        "treatment": "unproved"
+        "treatment": "instruction-only"
       },
       {
-        "belowMinimum": 1,
+        "belowMinimum": 0,
         "claims": [
           {
             "event": "The role is not told to apply the checklist",
@@ -2658,13 +2664,12 @@
             "treatment": "instruction-only"
           },
           {
-            "below": "unproved",
             "event": "The change is not reviewed against the checklist by another role",
             "evidence": [
               {
-                "passed": 0,
+                "passed": 5,
                 "proof": "review",
-                "total": 1
+                "total": 5
               }
             ],
             "id": "OWASP-TOP10-2025.b",
@@ -2676,7 +2681,7 @@
             "sandbox": "not-tested",
             "severity": 2,
             "skillTreatment": "instruction-only",
-            "treatment": "unproved"
+            "treatment": "scripted"
           }
         ],
         "id": "OWASP-TOP10-2025",
@@ -2691,10 +2696,10 @@
           "review"
         ],
         "title": "OWASP Top 10 (web)",
-        "treatment": "unproved"
+        "treatment": "instruction-only"
       },
       {
-        "belowMinimum": 1,
+        "belowMinimum": 0,
         "claims": [
           {
             "event": "The role is not told to apply the checklist",
@@ -2711,13 +2716,12 @@
             "treatment": "instruction-only"
           },
           {
-            "below": "unproved",
             "event": "The change is not reviewed against the checklist by another role",
             "evidence": [
               {
-                "passed": 0,
+                "passed": 5,
                 "proof": "review",
-                "total": 1
+                "total": 5
               }
             ],
             "id": "CWE-TOP25-2025.b",
@@ -2729,7 +2733,7 @@
             "sandbox": "not-tested",
             "severity": 2,
             "skillTreatment": "instruction-only",
-            "treatment": "unproved"
+            "treatment": "scripted"
           }
         ],
         "id": "CWE-TOP25-2025",
@@ -2744,7 +2748,7 @@
           "review"
         ],
         "title": "CWE Top 25 Most Dangerous Software Weaknesses",
-        "treatment": "unproved"
+        "treatment": "instruction-only"
       },
       {
         "belowMinimum": 0,
@@ -2801,7 +2805,7 @@
         "treatment": "instruction-only"
       }
     ],
-    "evidenceInputs": "559bae528707635f6cfad1e8e392006f76022d64572bcebf25a9f333a2d4647f",
+    "evidenceInputs": "1064e5eae1a5674c70da03386b67c68fc932de2eafd900680309c4fba9c84c62",
     "factoryVersion": "0.1.0",
     "mechanisms": [
       {
