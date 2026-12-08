@@ -255,7 +255,7 @@
       "shapes": [
         "team"
       ],
-      "what": "Work is reviewed by a role other than its author. In the full variant the reviewer is a separate read-only subagent and a receipt records the review. In a skill variant one model plays both parts.",
+      "what": "Work is reviewed by a role other than its author. In the full variant the reviewer is a separate read-only subagent and a receipt records the review. The stage's `end` does not check who wrote the verdict: a verdict with no call of the reviewer behind it is refused later, at the commit and at `accept`. In a skill variant one model plays both parts.",
       "needsRun": true,
       "proof": "review"
     },

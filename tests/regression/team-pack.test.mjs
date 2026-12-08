@@ -397,3 +397,53 @@ test('F10 herbie may write inside its own paths through the shell', () => {
   for (const command of ["sed -i 's/1.2.0/1.3.0/' backend/package.json", 'echo x > backend/src/approvals/limit.js', 'rm backend/src/receipts/receipt.controller.js']) assert.doesNotMatch(p.bash('herbie', command).reason || '', OUTSIDE);
   denied(p.bash('herbie', 'echo x > frontend/src/a.ts'), OUTSIDE);
 });
+
+// ---------- The review by another role is required (proof `review`) ----------
+const REVIEW = 'security-review';
+const config = JSON.parse(fs.readFileSync(path.join(path.dirname(RUN), 'run-config.json'), 'utf8'));
+test('review: the reviewing stage is required in every run and cannot be left out', () => {
+  const f = project().start().planned().stage('backend');
+  const r = f.run('skip', REVIEW, '--by', 'Sam', '--why', 'small change');
+  assert.equal(r.code, 1); assert.match(r.out, /security-review is required in every run/);
+  assert.equal(config.stages.find((s) => s.id === REVIEW).optional, undefined);
+});
+test('review: the reviewer is another role than the author, and the hook keeps it from changing the code it reviews', () => {
+  const roleOf = (id) => config.stages.find((s) => s.id === id).role;
+  for (const author of ['backend', 'frontend']) assert.notEqual(roleOf(REVIEW), roleOf(author));
+  const f = project().start().planned().stage('backend');
+  f.must('begin', REVIEW);
+  denied(f.hook(roleOf(REVIEW), 'Write', { file_path: f.file('backend/src/approvals/limit.js'), content: 'x' }), /outside this role's write paths/);
+  denied(f.bash(roleOf(REVIEW), 'sed -i s/1000/9/ backend/src/approvals/limit.js'), /outside this role's write paths/);
+  // The author cannot write the reviewer's verdict.
+  denied(f.hook(roleOf('backend'), 'Write', { file_path: path.join(f.runDir, 'inbox', `${REVIEW}.json`), content: '{}' }), /the inbox file of its own stage/);
+});
+test('review: QA does not begin, and the commit is refused, before the review has ended with a pass', () => {
+  const f = project().start().planned().stage('backend');
+  assert.match(f.run('begin', 'qa').out, /qa comes after security-review, which is not done/);
+  f.must('begin', REVIEW);
+  f.hook('edith', 'Read', { file_path: f.file('backend/package.json') });
+  f.inbox(REVIEW, { verdict: 'fail', findings: ['backend/src/approvals/limit.js:1 the limit is not checked for the owner'] });
+  assert.match(f.must('end', REVIEW).out, /Verdict: fail/);
+  const qa = f.run('begin', 'qa');
+  assert.equal(qa.code, 1); assert.match(qa.out, /security-review/);
+  fs.writeFileSync(path.join(f.runDir, 'commit-msg.md'), MESSAGE);
+  assert.equal(f.run('commit').code, 1);
+});
+test('review: a run with no receipt of the reviewing stage is not accepted, and the refusal names the stage', () => {
+  const f = project().start().planned().stage('backend');
+  const r = f.run('accept');
+  assert.equal(r.code, 1); assert.match(r.out, /stage security-review has no receipt/);
+});
+test('review: a review that no call of the reviewer\'s own agent stands behind is not accepted and is not committed', () => {
+  const f = project().start().planned().stage('backend');
+  f.must('begin', REVIEW);
+  // The verdict is written with no tool call by the reviewer: the orchestrator, or anyone, wrote it.
+  fs.writeFileSync(path.join(f.runDir, 'inbox', `${REVIEW}.json`), JSON.stringify({ changed: [], verdict: 'pass', findings: [], covered: ['A01'], notRun: [], owasp: [], notVerified: [] }));
+  f.must('end', REVIEW);
+  f.stage('qa');
+  const r = f.run('accept');
+  assert.equal(r.code, 1); assert.match(r.out, /no tool call by edith: the role's work was not done by its own agent/);
+  fs.writeFileSync(path.join(f.runDir, 'commit-msg.md'), MESSAGE);
+  const c = f.run('commit');
+  assert.equal(c.code, 1, c.out); assert.match(c.out, /edith/);
+});
