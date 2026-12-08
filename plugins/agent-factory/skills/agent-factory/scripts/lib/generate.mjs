@@ -378,6 +378,7 @@ function teamFiles(spec, catalog, view, files) {
   files['hooks/classify.mjs'] = tpl('shared/hooks/classify.mjs');
   files['hooks/policy.json'] = stable({
     pack: name, ...table, ...commit,
+    ...(coord.ignoredPaths ? { ignoredPaths: coord.ignoredPaths } : {}),
     ...(spec.roles.some((x) => x.modelStep !== undefined) ? { models: true } : {}),
     ...(own ? { handoffs: Object.fromEntries(coord.stages.filter((s) => s.writes).map((s) => [s.id, { role: s.role, writes: s.writes }])) } : {}),
     callers: Object.fromEntries(Object.entries(r.actions).map(([who, levels]) => [who, { levels, writePaths: roles.has(who) ? roles.get(who).writePaths : null }])),

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { makeClassifier, segments, normalise, pathWords, couldBe, hasSubstitution } from './classify.mjs';
+import { makeClassifier, segments, normalise, pathWords, couldBe, hasSubstitution, writeTargets } from './classify.mjs';
 
 const READ_TOOLS = new Set(['Read', 'Glob', 'Grep', 'LS', 'NotebookRead']);
 const EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
@@ -156,6 +156,18 @@ export function decide(policy, input, projectDir, run, real = (p) => p, state = 
     if (touchesRun && /\baccept\b[^;|&]*--allow\b/.test(plain)) return deny('`accept --allow` is the user\'s alone, run in a terminal. Show the user the file\'s diff and the exact command, and wait.');
     // The orchestrator may run the run script, as one plain command and nothing else.
     if (touchesRun && !/^\s*node\s+[^\s;|&<>$`()]*run\.mjs(\s+[\p{L}\p{N}._@:-]+)*\s*$/u.test(plain)) return deny('The run folder is changed only by the pack\'s run script, called as one plain command.');
+    // A role's plain shell write is held to its write paths, as its file tools are. Only the usual writers and redirects are read,
+    // and only a target inside the project that is written out in full: a wildcard, a variable or a script is left to the run
+    // script's changed-file check, which is the control. Detected there, not prevented here.
+    if (caller !== 'orchestrator' && who.writePaths) {
+      const skip = (policy.ignoredPaths || []).map((g) => globToRegExp(g));
+      for (const t of writeTargets(shown)) {
+        if (/[*?[{$~`]/.test(t)) continue;
+        const r = rel(t);
+        if (!r || r.startsWith('..') || r.startsWith(runBase) || skip.some((re) => re.test(r) || re.test(`${r}/x`))) continue;
+        if (!who.writePaths.some((g) => globToRegExp(g).test(r) || globToRegExp(g).test(`${r}/x`))) return deny(`${r} is outside this role's write paths (${who.writePaths.join(', ') || 'none: the role is read-only'}).`);
+      }
+    }
     for (const seg of segments(shown)) {
       const n = normalise(seg).text;
       if (CLAUDE_FILE.test(n) && (!READS_ONLY.test(n) || />/.test(seg))) return deny('`CLAUDE.md` and `CLAUDE.local.md` are the user\'s. No member of the team changes, moves or deletes them.');
