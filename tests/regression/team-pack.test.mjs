@@ -36,7 +36,7 @@ const approveByUser = p.run('approve', 'plan', '--by', 'Sam');
 p.must('begin', 'backend');
 
 test('A03 start works with no model and no network', () => assert.equal(started.code, 0, started.out));
-test('A04 the run folder does not show in git status (F8)', todo, () => assert.doesNotMatch(statusAfterStart, /\.agent-factory/));
+test('A04 the run folder does not show in git status (F8)', () => assert.doesNotMatch(statusAfterStart, /\.agent-factory/));
 test('A06 the developer records a skip from a terminal', () => assert.equal(skipByUser.code, 0, skipByUser.out));
 test('A08 a role writes the inbox file of its own running stage', () => passed(karenInbox));
 test('A09 a stage with a correct handoff passes its checks', () => assert.equal(endPlan.code, 0, endPlan.out));
@@ -94,7 +94,7 @@ test('A34 a reviewer may not edit code with an edit tool', () => {
 test('A28 the orchestrator may not commit before qa has passed', () => denied(p.bash('main', 'git commit -m EXP-7 add second approver'), /qa/));
 
 // ---------- Build output and reviewers changing code ----------
-test('A30 a build cache written during a stage does not fail the stage (F7)', todo, () => {
+test('A30 a build cache written during a stage does not fail the stage (F7)', () => {
   const f = project().start().planned();
   f.must('begin', 'backend');
   f.write('backend/src/approvals/limit.js', 'module.exports = { LIMIT: 1000 };\n');
@@ -358,4 +358,28 @@ test('F6 after the commit the run is still accepted', () => {
   f.must('commit');
   const r = f.run('accept');
   assert.equal(r.code, 0, r.out);
+});
+
+// ---------- The run folder and build output stay out of git and out of the checks (F8) ----------
+test('F8 `start` adds the run folder to .git/info/exclude once, and leaves .gitignore alone', () => {
+  const f = project();
+  f.write('.gitignore', 'node_modules/\n');
+  f.sh('git add .gitignore && git -c commit.gpgsign=false commit -qm ignore');
+  f.must('start', '--models', 'sonnet');
+  f.must('abort');
+  f.must('start', '--models', 'sonnet');
+  assert.equal(fs.readFileSync(f.file('.git/info/exclude'), 'utf8').split('\n').filter((l) => l === '.agent-factory/').length, 1);
+  assert.equal(fs.readFileSync(f.file('.gitignore'), 'utf8'), 'node_modules/\n');
+  assert.equal(f.sh('git status --short'), '');
+});
+test('F8 build output in an ignored folder, or a .tsbuildinfo file, does not fail a stage and is not committed', () => {
+  const f = project().start().planned();
+  f.must('begin', 'backend');
+  f.hook('herbie', 'Read', { file_path: f.file('backend/package.json') });
+  f.write('backend/src/approvals/limit.js', 'module.exports = { LIMIT: 1000 };\n');
+  for (const junk of ['dist/main.js', 'build/out.txt', '.turbo/log', '.next/cache/x', 'backend/tsconfig.tsbuildinfo']) f.write(junk, 'x');
+  f.inbox('backend');
+  assert.equal(f.run('end', 'backend').code, 0);
+  f.write('backend/dist/main.js', 'x');
+  assert.match(seen(f).run('accept').out, /changed outside any stage: backend\/dist\/main\.js/);
 });

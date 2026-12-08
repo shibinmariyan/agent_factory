@@ -22,6 +22,8 @@
         "A reason no longer travels on the command line, where the hook refused any punctuation: J.A.R.V.I.S. writes it to `notes/skip.md` or `notes/flag-<stage>.md` in the run folder and the run script reads it once.",
         "Fixed: a role was refused `ls`, `cat` and `grep` on its own code when a path held a word such as `approvals` or `ACTIVE`, with a false reason. The hook now decides from the paths a command names. A role's command that holds a command substitution (`$(...)` or backticks) is refused, where before the hook asked you.",
         "Fixed: the secret check missed a database address with a password, an Azure Storage or Service Bus connection string, a Stripe key and a Google API key. It now knows them, in a handoff, a note, a commit message and a staged change. An address whose password is a stand-in (`${VAR}`, `<password>`, `***`, `changeme`) is not taken for a secret. The check is by shape: a secret in a form no pattern knows is not seen.",
+        "Fixed: the run folder showed in `git status`. `start` now adds `.agent-factory/` to `.git/info/exclude`, a file of your repository that is not committed. Your `.gitignore` is not touched.",
+        "Fixed: a build cache written during a stage failed the stage. The run script no longer checks `.nx/`, `dist/`, `build/`, `.turbo/` and `.next/` at the top of the project, or any `*.tsbuildinfo` file. A role that writes there through the shell is not noticed, and those files are not committed by the pack.",
         "Data handling: the 30 days of retention is the author's stated period. Nothing in the pack deletes anything, and the document now says so. \"Must never store\" is labelled as an instruction.",
         "The source of the OSPS Baseline is now the page of the version used."
       ],
@@ -555,7 +557,13 @@
       "coverage/**",
       "test-results/**",
       ".pytest_cache/**",
-      "**/__pycache__/**"
+      "**/__pycache__/**",
+      ".nx/**",
+      "dist/**",
+      "build/**",
+      ".turbo/**",
+      ".next/**",
+      "**/*.tsbuildinfo"
     ],
     "maxFixCycles": 3,
     "maxRetries": 1,
@@ -2792,7 +2800,7 @@
         "treatment": "instruction-only"
       }
     ],
-    "evidenceInputs": "0326ecddbcbae2f30f59b3290d293fb80db20e4b5263e20b85fb088f9e525731",
+    "evidenceInputs": "381fabd57eafabbb5a6fbf8f8e51578cca5a6270553c8eae49484d0e868e89d9",
     "factoryVersion": "0.1.0",
     "mechanisms": [
       {

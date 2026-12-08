@@ -147,6 +147,7 @@ function roleRules(spec, catalog, err) {
   if (coord.protectedBranches && !coord.commitAfter) err('V16', '`protectedBranches` needs `commitAfter`');
   // Ignored tool-output folders (D47): never the pack's own folders, never where a role writes or a trigger looks.
   for (const g of coord.ignoredPaths || []) {
+    if (g.startsWith('**/*.')) continue; // a build record's ending, limited by the schema to two known ones
     const named = g.startsWith('**/'), dir = named ? g.slice(3, -3) : g.slice(0, -3);
     if (dir.split('/').some((x) => x === '.' || x === '..')) { err('V16', `ignored path ${g} must be a folder inside the project`); continue; }
     if (['.git', '.claude', '.agent-factory', 'node_modules'].includes(dir.split('/')[0]) || ['.agent-factory', '.claude'].includes(dir)) err('V16', `ignored path ${g} covers a folder the pack or the host uses`);

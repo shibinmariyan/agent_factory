@@ -1,5 +1,5 @@
 {
-  "inputs": "0326ecddbcbae2f30f59b3290d293fb80db20e4b5263e20b85fb088f9e525731",
+  "inputs": "381fabd57eafabbb5a6fbf8f8e51578cca5a6270553c8eae49484d0e868e89d9",
   "results": {
     "tests/factory/claims.test.mjs::CHANGELOG.md: the author's lines for this version and for earlier ones are written": "pass",
     "tests/factory/claims.test.mjs::GOVERNANCE.md: every claim is printed under its item with its label, minimum, tests and what remains": "pass",
@@ -381,7 +381,7 @@
     "tests/regression/team-pack.test.mjs::A01 with no run, the main session is not checked": "pass",
     "tests/regression/team-pack.test.mjs::A02 with no run, a role is still held to its write paths": "pass",
     "tests/regression/team-pack.test.mjs::A03 start works with no model and no network": "pass",
-    "tests/regression/team-pack.test.mjs::A04 the run folder does not show in git status (F8)": "todo",
+    "tests/regression/team-pack.test.mjs::A04 the run folder does not show in git status (F8)": "pass",
     "tests/regression/team-pack.test.mjs::A06 the developer records a skip from a terminal": "pass",
     "tests/regression/team-pack.test.mjs::A08 a role writes the inbox file of its own running stage": "pass",
     "tests/regression/team-pack.test.mjs::A09 a stage with a correct handoff passes its checks": "pass",
@@ -400,7 +400,7 @@
     "tests/regression/team-pack.test.mjs::A24 a role may not set a git setting with `git config`": "pass",
     "tests/regression/team-pack.test.mjs::A27 a role may not name run.json in a shell command": "pass",
     "tests/regression/team-pack.test.mjs::A28 the orchestrator may not commit before qa has passed": "pass",
-    "tests/regression/team-pack.test.mjs::A30 a build cache written during a stage does not fail the stage (F7)": "todo",
+    "tests/regression/team-pack.test.mjs::A30 a build cache written during a stage does not fail the stage (F7)": "pass",
     "tests/regression/team-pack.test.mjs::A34 a reviewer may not edit code with an edit tool": "pass",
     "tests/regression/team-pack.test.mjs::A36 a reviewer who changes code through the shell fails its stage": "pass",
     "tests/regression/team-pack.test.mjs::A42 during a run the orchestrator commits only through the run script (F6)": "pass",
@@ -445,6 +445,8 @@
     "tests/regression/team-pack.test.mjs::F6 cause: a commit message cannot travel as a run-script argument": "pass",
     "tests/regression/team-pack.test.mjs::F6 the orchestrator may write the commit message file in the run folder": "pass",
     "tests/regression/team-pack.test.mjs::F6 the orchestrator runs `run.mjs commit` as one plain command, and may not stage or commit itself during a run": "pass",
+    "tests/regression/team-pack.test.mjs::F8 `start` adds the run folder to .git/info/exclude once, and leaves .gitignore alone": "pass",
+    "tests/regression/team-pack.test.mjs::F8 build output in an ignored folder, or a .tsbuildinfo file, does not fail a stage and is not committed": "pass",
     "tests/regression/team-pack.test.mjs::F9 a flag takes its text from a note in the same way": "pass",
     "tests/regression/team-pack.test.mjs::F9 a note that holds a secret is refused and nothing is recorded": "pass",
     "tests/regression/team-pack.test.mjs::F9 a reason with commas, slashes, brackets and quotes reaches the run record through the file, and the file is used once": "pass",

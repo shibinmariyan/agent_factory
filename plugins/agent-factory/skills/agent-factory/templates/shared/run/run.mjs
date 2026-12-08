@@ -18,8 +18,11 @@ const activeFile = path.join(runsDir, 'ACTIVE');
 const SKIP_DIRS = new Set(['.git', 'node_modules']);
 // Tool-output folders the pack declared (D47): `<folder>/**` skips one folder, `**/<name>/**` every folder with that name.
 const IGNORED = cfg.ignoredPaths || [];
-const IGNORED_AT = new Set(IGNORED.filter((g) => !g.startsWith('**/')).map((g) => g.slice(0, -3)));
-const IGNORED_NAMED = new Set(IGNORED.filter((g) => g.startsWith('**/')).map((g) => g.slice(3, -3)));
+// `**/*.<ext>` skips every file with that ending: a build record a tool leaves beside the code.
+const IGNORED_ENDING = IGNORED.filter((g) => g.startsWith('**/*.')).map((g) => g.slice(4));
+const FOLDERS = IGNORED.filter((g) => !g.startsWith('**/*.'));
+const IGNORED_AT = new Set(FOLDERS.filter((g) => !g.startsWith('**/')).map((g) => g.slice(0, -3)));
+const IGNORED_NAMED = new Set(FOLDERS.filter((g) => g.startsWith('**/')).map((g) => g.slice(3, -3)));
 
 const fail = (msg, code = 1) => { console.error(msg); process.exit(code); };
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
@@ -46,6 +49,7 @@ function snapshot() {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       const r = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name) && r !== '.agent-factory/runs' && !IGNORED_AT.has(r) && !IGNORED_NAMED.has(e.name)) walk(path.join(dir, e.name), r); continue; }
+      if (IGNORED_ENDING.some((x) => e.name.endsWith(x))) continue;
       if (++count > 50000) fail('The project has more than 50,000 files; the changed-file check cannot cover it.');
       const full = path.join(dir, e.name), st = fs.lstatSync(full);
       if (e.isSymbolicLink()) { out[r] = `link:${fs.readlinkSync(full)}`; continue; }
@@ -473,6 +477,15 @@ const commands = {
     const sandbox = sandboxCheck();
     writeJson(path.join(dir, 'run.json'), { id, pack: cfg.pack, status: 'active', solo: mode === '--solo', started: new Date().toISOString(), stages: {}, sandbox: { start: sandbox, begins: 0, unsandboxedAt: [] } });
     fs.writeFileSync(activeFile, `${id}\n`);
+    // The run folder is the pack's working record, not part of the project's history. It is left out of git through the
+    // repository's own exclude file, which is not committed; the project's .gitignore is not touched.
+    const info = path.join(project, '.git', 'info'), exclude = path.join(info, 'exclude');
+    try {
+      if (fs.statSync(path.join(project, '.git')).isDirectory()) {
+        const have = fs.existsSync(exclude) ? fs.readFileSync(exclude, 'utf8') : '';
+        if (!have.split('\n').some((l) => /^\/?\.agent-factory\/?$/.test(l.trim()))) { fs.mkdirSync(info, { recursive: true }); fs.writeFileSync(exclude, `${have}${have && !have.endsWith('\n') ? '\n' : ''}.agent-factory/\n`); }
+      }
+    } catch (e) { console.log(`Note: .agent-factory/ could not be added to .git/info/exclude (${e.code || e.message}), so it shows in \`git status\`. Do not add it to a commit.`); }
     console.log(`Sandbox at start: ${sandbox.state} (${sandbox.why}).`);
     console.log(`Run ${id} started.\nRun folder: ${path.relative(project, dir).split(path.sep).join('/')}\nStages: ${cfg.stages.map((s) => s.id).join(' -> ')}`);
     if (tier) commands.models(tier);
