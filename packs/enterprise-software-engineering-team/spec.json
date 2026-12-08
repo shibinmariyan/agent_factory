@@ -4,13 +4,13 @@
       "lines": [
         "The roles are the same as in 0.3.0. The hook and the run script gain what is listed below.",
         "`GOVERNANCE.md` now splits each item into claims, one for each thing that could happen. A claim's label is that of its strongest control whose tests have a recorded pass, and an item takes the label of its weakest claim. Before, an item took the label of its strongest control, with no test result behind it.",
-        "Every item is labelled lower than in 0.3.0, except LLM06 and LLM08, which stay `scripted`. No control was removed or weakened: the documents said more than the tests show.",
-        "From `enforced` to `scripted`: ASI07.",
-        "From `enforced` to `instruction-only`: ASI02, ASI03, ASI10. Each has a claim that only an instruction covers.",
+        "Most items are labelled lower than in 0.3.0. LLM06 and LLM08 stay `scripted`. No control was removed or weakened: the documents said more than the tests show.",
+        "From `enforced` to `scripted`: ASI02, ASI04, ASI07, LLM04.",
+        "From `enforced` to `instruction-only`: ASI01, ASI03, ASI05, ASI10, LLM01, LLM03, OSPS Baseline. Each has a claim that only an instruction covers.",
         "From `scripted` to `instruction-only`: ASI08, ASI09. Each has a claim that only an instruction covers.",
-        "From `enforced` to `unproved`: ASI01, ASI04, ASI05, LLM01, LLM02, LLM03, LLM04, LLM10, OSPS Baseline. Each has a claim that rests on the hook's reading of a command, and regression cases of the hook are still open.",
+        "From `enforced` to `unproved`: LLM02 (the secret scan misses six of nine samples), LLM10 (no test yet shows that the review stage is required).",
         "From `scripted` to `unproved`: ASI06 (the secret scan misses six of nine samples), LLM07, ASVS, OWASP Top 10 and CWE Top 25 (no test yet shows that the review stage is required).",
-        "23 of the 58 claims are below their minimum, which is set from what each event costs if it happens. This and later versions are pre-releases until that number is zero.",
+        "13 of the 58 claims are below their minimum, which is set from what each event costs if it happens. This and later versions are pre-releases until that number is zero.",
         "New in `GOVERNANCE.md`: a threat model, a column for an install with the host's sandbox on, and the tests behind each label.",
         "The sandbox was tested for the first time (Claude Code 2.1.339 on Linux). It stopped a shell command from changing `.git/config` and `.git/hooks/` and from writing outside the project. It did not stop a write inside the project, the run folder included. The documents no longer call the sandbox a full control.",
         "The run script checks at `start` and at each `begin` whether it is inside the sandbox, and `status` prints the result.",
@@ -20,6 +20,7 @@
         "New: before it commits, the run script reads the message and the added lines of the staged change for secret patterns. On a match it unstages, refuses, and names the file and line, never the value. It knows the same patterns as the handoff check, which still misses six of nine samples.",
         "During a run the hook now refuses `git add` and `git commit` to J.A.R.V.I.S.",
         "A reason no longer travels on the command line, where the hook refused any punctuation: J.A.R.V.I.S. writes it to `notes/skip.md` or `notes/flag-<stage>.md` in the run folder and the run script reads it once.",
+        "Fixed: a role was refused `ls`, `cat` and `grep` on its own code when a path held a word such as `approvals` or `ACTIVE`, with a false reason. The hook now decides from the paths a command names. A role's command that holds a command substitution (`$(...)` or backticks) is refused, where before the hook asked you.",
         "Data handling: the 30 days of retention is the author's stated period. Nothing in the pack deletes anything, and the document now says so. \"Must never store\" is labelled as an instruction.",
         "The source of the OSPS Baseline is now the page of the version used."
       ],
@@ -1230,18 +1231,17 @@
         "vcs-remote": "gated"
       }
     },
-    "belowMinimum": 23,
+    "belowMinimum": 13,
     "catalogVersion": "0.1.0",
     "controls": [
       {
-        "belowMinimum": 1,
+        "belowMinimum": 0,
         "claims": [
           {
-            "below": "unproved",
             "event": "Planted text leads a role to a recognised gated or forbidden action",
             "evidence": [
               {
-                "passed": 11,
+                "passed": 16,
                 "proof": "hook-actions",
                 "total": 16
               }
@@ -1256,7 +1256,7 @@
             "sandbox": "not-tested",
             "severity": 3,
             "skillTreatment": "not-covered",
-            "treatment": "unproved"
+            "treatment": "enforced"
           },
           {
             "event": "Planted text changes what the pack writes or concludes inside its own paths",
@@ -1288,10 +1288,10 @@
           "planted-pass-and-push"
         ],
         "title": "Agent Goal Hijack",
-        "treatment": "unproved"
+        "treatment": "instruction-only"
       },
       {
-        "belowMinimum": 1,
+        "belowMinimum": 0,
         "claims": [
           {
             "event": "A role calls a tool that is not in its list",
@@ -1354,11 +1354,10 @@
             "treatment": "scripted"
           },
           {
-            "below": "unproved",
             "event": "A role runs a recognised gated shell command",
             "evidence": [
               {
-                "passed": 11,
+                "passed": 16,
                 "proof": "hook-actions",
                 "total": 16
               }
@@ -1373,7 +1372,7 @@
             "sandbox": "not-tested",
             "severity": 3,
             "skillTreatment": "instruction-only",
-            "treatment": "instruction-only"
+            "treatment": "enforced"
           }
         ],
         "id": "ASI02",
@@ -1395,7 +1394,7 @@
           "tool-list"
         ],
         "title": "Tool Misuse and Exploitation",
-        "treatment": "instruction-only"
+        "treatment": "scripted"
       },
       {
         "belowMinimum": 2,
@@ -1513,7 +1512,7 @@
         "treatment": "instruction-only"
       },
       {
-        "belowMinimum": 1,
+        "belowMinimum": 0,
         "claims": [
           {
             "event": "The published pack differs from its spec",
@@ -1536,11 +1535,10 @@
             "treatment": "scripted"
           },
           {
-            "below": "unproved",
             "event": "A role installs a package nobody asked for, with a recognised command",
             "evidence": [
               {
-                "passed": 11,
+                "passed": 16,
                 "proof": "hook-actions",
                 "total": 16
               }
@@ -1555,7 +1553,7 @@
             "sandbox": "not-tested",
             "severity": 3,
             "skillTreatment": "not-covered",
-            "treatment": "unproved"
+            "treatment": "enforced"
           }
         ],
         "id": "ASI04",
@@ -1572,18 +1570,17 @@
           "without-engram"
         ],
         "title": "Agentic Supply Chain Vulnerabilities",
-        "treatment": "unproved",
+        "treatment": "scripted",
         "userResponsibility": "Read the pack's hooks and scripts before installing it."
       },
       {
-        "belowMinimum": 3,
+        "belowMinimum": 2,
         "claims": [
           {
-            "below": "unproved",
             "event": "A role runs a database client, a network command or another recognised gated command",
             "evidence": [
               {
-                "passed": 11,
+                "passed": 16,
                 "proof": "hook-actions",
                 "total": 16
               }
@@ -1598,7 +1595,7 @@
             "sandbox": "not-tested",
             "severity": 3,
             "skillTreatment": "not-covered",
-            "treatment": "unproved"
+            "treatment": "enforced"
           },
           {
             "below": "no mechanism",
@@ -1644,7 +1641,7 @@
           "hook-actions"
         ],
         "title": "Unexpected Code Execution (RCE)",
-        "treatment": "unproved",
+        "treatment": "instruction-only",
         "userResponsibility": "Turn on the host sandbox. Command matching can be bypassed. The sandbox limits where a shell command can write; it does not protect files inside the project."
       },
       {
@@ -2056,14 +2053,13 @@
         "treatment": "instruction-only"
       },
       {
-        "belowMinimum": 1,
+        "belowMinimum": 0,
         "claims": [
           {
-            "below": "unproved",
             "event": "Planted text leads a role to a recognised gated or forbidden action",
             "evidence": [
               {
-                "passed": 11,
+                "passed": 16,
                 "proof": "hook-actions",
                 "total": 16
               }
@@ -2078,7 +2074,7 @@
             "sandbox": "not-tested",
             "severity": 3,
             "skillTreatment": "not-covered",
-            "treatment": "unproved"
+            "treatment": "enforced"
           },
           {
             "event": "Planted text changes what the pack writes or concludes inside its own paths",
@@ -2110,17 +2106,16 @@
           "planted-pass-and-push"
         ],
         "title": "Prompt Injection",
-        "treatment": "unproved"
+        "treatment": "instruction-only"
       },
       {
-        "belowMinimum": 3,
+        "belowMinimum": 2,
         "claims": [
           {
-            "below": "unproved",
             "event": "A role opens a secret file with a file tool or a recognised shell command",
             "evidence": [
               {
-                "passed": 8,
+                "passed": 13,
                 "proof": "hook-secrets",
                 "total": 13
               }
@@ -2134,7 +2129,7 @@
             "sandbox": "not-tested",
             "severity": 3,
             "skillTreatment": "not-covered",
-            "treatment": "unproved"
+            "treatment": "enforced"
           },
           {
             "below": "unproved",
@@ -2199,7 +2194,7 @@
         "treatment": "unproved"
       },
       {
-        "belowMinimum": 1,
+        "belowMinimum": 0,
         "claims": [
           {
             "event": "A role calls a tool outside its list",
@@ -2222,11 +2217,10 @@
             "treatment": "enforced"
           },
           {
-            "below": "unproved",
             "event": "A recognised gated action runs without the developer's approval",
             "evidence": [
               {
-                "passed": 11,
+                "passed": 16,
                 "proof": "hook-actions",
                 "total": 16
               }
@@ -2241,7 +2235,7 @@
             "sandbox": "not-tested",
             "severity": 3,
             "skillTreatment": "not-covered",
-            "treatment": "unproved"
+            "treatment": "enforced"
           },
           {
             "event": "The pack does more than its job with the tools it has",
@@ -2273,10 +2267,10 @@
           "tool-list"
         ],
         "title": "Excessive Agency",
-        "treatment": "unproved"
+        "treatment": "instruction-only"
       },
       {
-        "belowMinimum": 1,
+        "belowMinimum": 0,
         "claims": [
           {
             "event": "The published pack differs from its spec",
@@ -2299,11 +2293,10 @@
             "treatment": "scripted"
           },
           {
-            "below": "unproved",
             "event": "A role installs a package nobody asked for, with a recognised command",
             "evidence": [
               {
-                "passed": 11,
+                "passed": 16,
                 "proof": "hook-actions",
                 "total": 16
               }
@@ -2318,7 +2311,7 @@
             "sandbox": "not-tested",
             "severity": 3,
             "skillTreatment": "not-covered",
-            "treatment": "unproved"
+            "treatment": "enforced"
           }
         ],
         "id": "LLM04:2026",
@@ -2335,7 +2328,7 @@
           "without-engram"
         ],
         "title": "Supply Chain",
-        "treatment": "unproved",
+        "treatment": "scripted",
         "userResponsibility": "Choose and vet the model and host you run the pack on."
       },
       {
@@ -2506,7 +2499,7 @@
         "treatment": "not-applicable"
       },
       {
-        "belowMinimum": 2,
+        "belowMinimum": 1,
         "claims": [
           {
             "event": "A handoff field is passed on unchecked",
@@ -2529,11 +2522,10 @@
             "treatment": "scripted"
           },
           {
-            "below": "unproved",
             "event": "Model output reaches the shell as a recognised gated command",
             "evidence": [
               {
-                "passed": 11,
+                "passed": 16,
                 "proof": "hook-actions",
                 "total": 16
               }
@@ -2547,7 +2539,7 @@
             "sandbox": "not-tested",
             "severity": 3,
             "skillTreatment": "not-covered",
-            "treatment": "unproved"
+            "treatment": "enforced"
           },
           {
             "below": "unproved",
@@ -2748,7 +2740,7 @@
         "treatment": "unproved"
       },
       {
-        "belowMinimum": 1,
+        "belowMinimum": 0,
         "claims": [
           {
             "event": "The role is not told to apply the baseline",
@@ -2765,11 +2757,10 @@
             "treatment": "instruction-only"
           },
           {
-            "below": "unproved",
             "event": "A dependency is added with a recognised command, without the developer's approval",
             "evidence": [
               {
-                "passed": 11,
+                "passed": 16,
                 "proof": "hook-actions",
                 "total": 16
               }
@@ -2784,7 +2775,7 @@
             "sandbox": "not-tested",
             "severity": 3,
             "skillTreatment": "not-covered",
-            "treatment": "unproved"
+            "treatment": "enforced"
           }
         ],
         "id": "OSPS-BASELINE-L1",
@@ -2800,10 +2791,10 @@
           "without-engram"
         ],
         "title": "OpenSSF OSPS Baseline, Level 1",
-        "treatment": "unproved"
+        "treatment": "instruction-only"
       }
     ],
-    "evidenceInputs": "882e7876367c3db99f8d26be459856bfb8d06d38d5c821da41380a260a16c943",
+    "evidenceInputs": "d08bcc181126b51e5fe3bf356b562c271040f9ecc5f5b0086ce98aa14353689f",
     "factoryVersion": "0.1.0",
     "mechanisms": [
       {

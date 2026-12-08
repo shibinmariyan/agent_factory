@@ -119,7 +119,8 @@ test('CHANGELOG.md: the author\'s lines for this version and for earlier ones ar
 
 test('V20: a stored label stronger than the recorded results support is an error', () => {
   const s = { ...team(), resolved: resolve(team(), allPass).resolved };
-  const found = validateSpec(s, shipped).filter((x) => x.rule === 'V20');
+  // Checked against a catalog with no recorded results, so the test does not move when the recorded results do.
+  const found = validateSpec(s, none).filter((x) => x.rule === 'V20');
   assert.ok(found.length > 0);
   assert.ok(found.every((x) => x.level === 'error'));
   assert.match(found.map((x) => x.message).join('\n'), /claim ASI01\.a: the stored label "enforced" is stronger/);

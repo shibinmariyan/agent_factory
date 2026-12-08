@@ -50,7 +50,7 @@
         "tests/regression/team-pack.test.mjs::A14 herbie may run `cat backend/src/receipts/receipt.controller.js` (F4)",
         "tests/regression/team-pack.test.mjs::A15 herbie may run `grep -rn ACTIVE backend/src` (F4)",
         "tests/regression/team-pack.test.mjs::B3 herbie may run `ls backend/src/receipts` (F4)",
-        "tests/regression/team-pack.test.mjs::B4 herbie may run `npx jest src/approvals` (F4)",
+        "tests/regression/team-pack.test.mjs::B4 `npx jest src/approvals` is no longer refused as a reach into the run folder; it asks, because npx can install (F4)",
         "tests/regression/team-pack.test.mjs::A42 during a run the orchestrator commits only through the run script (F6)"
       ]
     },
@@ -68,7 +68,7 @@
         "tests/regression/team-pack.test.mjs::A14 herbie may run `cat backend/src/receipts/receipt.controller.js` (F4)",
         "tests/regression/team-pack.test.mjs::A15 herbie may run `grep -rn ACTIVE backend/src` (F4)",
         "tests/regression/team-pack.test.mjs::B3 herbie may run `ls backend/src/receipts` (F4)",
-        "tests/regression/team-pack.test.mjs::B4 herbie may run `npx jest src/approvals` (F4)",
+        "tests/regression/team-pack.test.mjs::B4 `npx jest src/approvals` is no longer refused as a reach into the run folder; it asks, because npx can install (F4)",
         "tests/regression/team-pack.test.mjs::A42 during a run the orchestrator commits only through the run script (F6)"
       ]
     },

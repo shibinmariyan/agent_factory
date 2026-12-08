@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { makeClassifier, segments, normalise } from './classify.mjs';
+import { makeClassifier, segments, normalise, pathWords, couldBe, hasSubstitution } from './classify.mjs';
 
 const READ_TOOLS = new Set(['Read', 'Glob', 'Grep', 'LS', 'NotebookRead']);
 const EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
@@ -136,8 +136,23 @@ export function decide(policy, input, projectDir, run, real = (p) => p, state = 
     const c = makeClassifier(policy)(shown);
     c.categories.forEach((k) => cats.add(k));
     const plain = String(args.command ?? '').replace(/["'\\]/g, '');
-    const touchesRun = /run\.mjs|\.agent-factory|(^|[\s/])(approvals|receipts|snapshots)(\/|\s|$)|audit\.jsonl|run\.json|(^|[\s/])ACTIVE(\s|$)/.test(plain);
+    // Whether the command reaches the run folder or the run script is decided from the paths it names, not from words in its text:
+    // a word reaches the folder when one of its parts could be `.agent-factory` as a shell would match it (a wildcard that could
+    // match counts, whether or not anything matches yet), or when it resolves, through a link, to a place inside that folder.
+    // A path built from a variable is not seen here. Detected, not prevented: see the run script's checks.
+    const stateDir = real(path.resolve(projectDir, '.agent-factory'));
+    const named = pathWords(shown);
+    const reachesRun = (w) => {
+      const parts = w.split('/').filter(Boolean);
+      if (parts.some((part) => couldBe(part, '.agent-factory'))) return true;
+      if (/[*?[{$~]/.test(w)) return false;
+      const abs = real(path.resolve(projectDir, w));
+      return abs === stateDir || abs.startsWith(`${stateDir}${path.sep}`);
+    };
+    const touchesRun = named.some((w) => reachesRun(w) || couldBe(w.split('/').pop(), 'run.mjs'));
     if (touchesRun && caller !== 'orchestrator') return deny('A role does not run the pack\'s run script or touch the run folder through the shell.');
+    // A role's command substitution would run before the hook could read what it gives. Refused, not asked: the user cannot see it either.
+    if (caller !== 'orchestrator' && hasSubstitution(String(args.command ?? ''))) return deny('A role\'s shell command may not hold a command substitution (`$(...)` or backticks): the hook cannot read what it would give. Run the inner command on its own first, then use its result.');
     if (touchesRun && /\baccept\b[^;|&]*--allow\b/.test(plain)) return deny('`accept --allow` is the user\'s alone, run in a terminal. Show the user the file\'s diff and the exact command, and wait.');
     // The orchestrator may run the run script, as one plain command and nothing else.
     if (touchesRun && !/^\s*node\s+[^\s;|&<>$`()]*run\.mjs(\s+[\p{L}\p{N}._@:-]+)*\s*$/u.test(plain)) return deny('The run folder is changed only by the pack\'s run script, called as one plain command.');
