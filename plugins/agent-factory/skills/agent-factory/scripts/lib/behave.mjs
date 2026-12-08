@@ -85,6 +85,8 @@ export function hostArgs(words, { model, maxUsd, plugin, pack, resume }) {
 export function runBehavioural(pack, { model, runs = 5, maxUsd, only, keep = false, timeoutMin, log = () => {} }) {
   if (!model) throw new FactoryError('--model is required for behavioural tests');
   if (!(maxUsd > 0)) throw new FactoryError('--max-usd (spend cap for each run) is required for behavioural tests');
+  // The host runs in the throwaway project, so a relative pack path would point nowhere and the plugin would not load.
+  pack = path.resolve(pack);
   const spec = readJson(path.join(pack, 'pack.spec.json'));
   const hostVersion = (spawnSync('claude', ['--version'], { encoding: 'utf8' }).stdout || '').trim().split(' ')[0];
   if (!hostVersion) throw new FactoryError('the `claude` command is not available');

@@ -547,6 +547,7 @@ test('behave: a later message of a test continues the same session, and the spec
   const { check: validateSchema0 } = await lib('schema.mjs');
   const validateSchema = (v, root) => validateSchema0(root, v);
   assert.deepEqual(validateSchema(spec, JSON.parse(fs.readFileSync(path.join(F, 'schemas/pack-spec.schema.json'), 'utf8'))), []);
+  assert.match(fs.readFileSync(path.join(F, 'scripts/lib/behave.mjs'), 'utf8'), /pack = path\.resolve\(pack\);/, 'a relative pack path must be made absolute before the host starts elsewhere');
   spec.tests[0].then = [];
   assert.notDeepEqual(validateSchema(spec, JSON.parse(fs.readFileSync(path.join(F, 'schemas/pack-spec.schema.json'), 'utf8'))), []);
 });
