@@ -1,4 +1,23 @@
 {
+  "changelog": [
+    {
+      "lines": [
+        "Documents only. The hook, the run script and the roles are the same as in 0.3.0.",
+        "`GOVERNANCE.md` now splits each item into claims, one for each thing that could happen. A claim's label is that of its strongest control whose tests have a recorded pass, and an item takes the label of its weakest claim. Before, an item took the label of its strongest control, with no test result behind it.",
+        "Every item is labelled lower than in 0.3.0, except LLM06 and LLM08, which stay `scripted`. No control was removed or weakened: the documents said more than the tests show.",
+        "From `enforced` to `scripted`: ASI07.",
+        "From `enforced` to `instruction-only`: ASI02, ASI03, ASI10. Each has a claim that only an instruction covers.",
+        "From `scripted` to `instruction-only`: ASI08, ASI09. Each has a claim that only an instruction covers.",
+        "From `enforced` to `unproved`: ASI01, ASI04, ASI05, LLM01, LLM02, LLM03, LLM04, LLM10, OSPS Baseline. Each has a claim that rests on the hook's reading of a command, and regression cases of the hook are still open.",
+        "From `scripted` to `unproved`: ASI06 (the secret scan misses six of nine samples), LLM07, ASVS, OWASP Top 10 and CWE Top 25 (no test yet shows that the review stage is required).",
+        "23 of the 58 claims are below their minimum, which is set from what each event costs if it happens. This and later versions are pre-releases until that number is zero.",
+        "New in `GOVERNANCE.md`: a threat model, a column for an install with the host's sandbox on (not tested yet), and the tests behind each label.",
+        "Data handling: the 30 days of retention is the author's stated period. Nothing in the pack deletes anything, and the document now says so. \"Must never store\" is labelled as an instruction.",
+        "The source of the OSPS Baseline is now the page of the version used."
+      ],
+      "version": "0.4.0-pre.1"
+    }
+  ],
   "coordination": {
     "branchHint": "`feature/<ticket-id>-<short-name>`, `bugfix/<ticket-id>-<short-name>` or `hotfix/<ticket-id>-<short-name>`",
     "branchPattern": "^(feature|bugfix|hotfix)/[A-Za-z0-9][A-Za-z0-9._-]*$",
@@ -889,7 +908,7 @@
     "name": "enterprise-software-engineering-team",
     "owner": "enterprise-software-engineering-team maintainers",
     "repository": "shibinmariyan/enterprise-software-engineering-team",
-    "version": "0.3.0"
+    "version": "0.4.0-pre.1"
   },
   "job": {
     "input": "A development request in plain language, optionally with a ticket id and the name of a branch to stay on.",

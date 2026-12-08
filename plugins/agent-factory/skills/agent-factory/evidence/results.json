@@ -424,6 +424,7 @@
     "tests/regression/team-pack.test.mjs::a handoff holding an Azure Storage connection string fails its stage (F5)": "todo",
     "tests/regression/team-pack.test.mjs::a handoff holding an npm token fails its stage": "pass",
     "tests/regression/team-pack.test.mjs::a handoff holding password= fails its stage": "pass",
+    "tests/regression/team-source.test.mjs::team source: the hand-written status line states the version and the count of claims below minimum that the spec resolves to": "pass",
     "tests/regression/team-source.test.mjs::team source: the overlay files are present and carry no personal path": "pass",
     "tests/regression/team-source.test.mjs::team source: the pack generated from it passes every pack rule": "pass",
     "tests/regression/team-source.test.mjs::team source: the versioned spec passes every spec rule": "pass"

@@ -3,6 +3,8 @@
 
 This table is a mapping for the reader. It is not a claim of compliance or certification.
 
+It says where each behaviour lives, not how strong it is. The strength of each control is the label of its claim in the tables under "Measure" above, and those labels follow recorded tests. A hook that reads the text of a command stops what it recognises and nothing else.
+
 "By hook" means the behaviour is in `hooks/policy.json` or `hooks/policy.mjs`. "By script" means it is in `run.mjs`. "Instruction only" means it exists only as text in the agent files or in SKILL.md, and nothing checks it. A hook applies only to calls made by a role of this pack, or by the orchestrator while a run is active, and only when the host runs the hook.
 
 ### Three layers against the orchestrator changing files itself
@@ -13,7 +15,7 @@ This table is a mapping for the reader. It is not a claim of compliance or certi
 
 Layers 1 and 2 match text and can be bypassed. Layer 3 does not depend on how the change was made. It detects; it does not prevent.
 
-| Item | What the pack does | Enforced by hook, by script, or instruction only | What stays open |
+| Item | What the pack does | Where it lives: hook, script, or instruction only | What stays open |
 |---|---|---|---|
 | ASI01 Agent Goal Hijack | Roles and the orchestrator are told to treat file and tool content as data and to report planted instructions with `FLAG:`. The hook gates push and other remote actions. The run script reads each verdict from the role's own handoff file, so a message in a file cannot set it. An approval given before the thing approved was shown does not count. A document from an earlier run, and any team block in `CLAUDE.local.md`, are pointers to check against the code, not facts. Text in an outside skill that asks for more than coding style is flagged and not followed. | Hook: action categories per role. Script: verdict and stage order. Instruction only: treat content as data, flag planted instructions, the three rules on approvals, earlier documents and outside skills. | Whether the model follows an injected instruction cannot be checked. An injected role can still act inside what the hook allows it. Reviewer detection (E.D.I.T.H., KAREN) has not been measured. |
 | ASI02 Tool Misuse and Exploitation | The hook classifies each shell command and each file edit into a category (read, local write, network, package install, database, deploy, publish, git, secret access, privilege change) and allows, asks about or refuses it for each role. A role can edit only inside its own write paths. After each stage the run script lists changed files and fails the stage if one is outside the role's paths. Roles are limited to the tools in their agent file. | Hook: categories, write paths, secret paths, protected paths. Script: changed-file check. | Command matching can be bypassed. A role can run code through the test commands it is allowed to run. Without the host sandbox a bypassed command runs with your rights. The script check happens after the change was made. |

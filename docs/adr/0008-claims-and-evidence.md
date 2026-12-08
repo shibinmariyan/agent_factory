@@ -1,6 +1,6 @@
 # ADR-0008: Per-event claims, and labels that follow recorded evidence
 
-- **Status:** Decision, rules 1–6 and the two answers in section 8 are Owner-approved (2026-12-08). The claims table in section 7 and the severities in section 7a are Recommended; the owner reviews them before anything is built on them.
+- **Status:** Owner-approved, sections 7 and 7a included ("go ahead", 2026-12-08). Built; section 10 lists where the build differs from the text above.
 - **Date:** 2026-12-08
 
 **Context.** A control row in `GOVERNANCE.md` takes the best label among its active mechanisms (ADR-0005). One strong mechanism therefore stands for the whole risk: ASI03 reads `enforced` because the role tool list is enforced, although the same row covers events nothing prevents. A row also lists tests without saying whether any of them has passed. For the enterprise team pack 0.3.0, no behavioural case has a recorded pass (one ran once and failed, seven never ran), yet 13 rows read `enforced` and 9 read `scripted`.
@@ -128,7 +128,7 @@ A threat-model section in `GOVERNANCE.md` (in scope, out of scope, boundary); th
 
 **Recognised and unrecognised.** The hook reads the text of a command. A claim whose mechanism is `policy-hook-actions` therefore covers the recognised form of the action only, and its event says so. The unrecognised form, in every row, is claim ASI05.b.
 
-**Row labels this gives.** Every row but two has at least one claim that is `instruction-only` by design, so its row label is `instruction-only` however many tests pass. The two are LLM06 and LLM08, which read `scripted`.
+**Row labels this gives** (as built, enterprise team pack). `scripted`: ASI07, LLM06, LLM08. `instruction-only`: ASI02, ASI03, ASI08, ASI09, ASI10, each with a claim only an instruction covers. `unproved`: the other fourteen, each with a claim whose only control has tests that do not all pass. `unproved` is not a fourth label: it says no label is supported.
 
 ## 7a. Severity and minimum for each claim (Recommended; for the owner's review)
 
@@ -201,6 +201,19 @@ Read from `code.claude.com/docs/en/hooks` and `/sandboxing`. Lines marked (summa
 - The hook refuses `verify.mjs` with the settings option to every caller during a run, so that the rule about `.claude/` has no exception inside a session.
 
 **Limits to carry into S1's ADR, if the answer to 6 is yes.** A hook runs only when a tool is called, and within a time limit (600 seconds by default). So the hook can record a transition, but the project's test and build commands that `run.mjs end` runs today cannot move into a hook: they would run outside the sandbox. The split is the owner's: commands run in the sandboxed shell, the hook reads their result and writes the state. What the developer types in a terminal (approve, skip) is outside the sandbox already and is unchanged.
+
+## 10. As built (2026-12-08; each point is Recommended until the owner accepts it)
+
+1. **Claims for other shapes.** Section 7 covers a team. The catalog serves workflows and single agents too, so each claim has a `when` (always, hooks, roles, team, workflow, run) and a claim that does not apply to a pack is left out. Six claims were added that section 7 does not list: ASI02.e, ASI05.d, LLM03.d and LLM10.d (a workflow's fixed script, severity 2), LLM05.a (a stored note carries planted text into a later run, severity 2) and LLM09.a (retrieved text is followed, severity 1). The catalog holds 64 claims; the enterprise team has 58, of which 23 are below minimum.
+2. **Test sets.** `catalog/proofs.json` names the tests behind each mechanism. A claim's mechanism is proved when every test of its set has a recorded pass. `GOVERNANCE.md` prints each set with the tests that do not pass.
+3. **Hook claims are held down by the open hook cases.** Every claim that rests on the hook's reading of a command names, besides the tests of its own event, the six open regression cases of the hook. The tests of the event itself pass today (for example a network command asks, a secret file is refused). So these ten claims read `unproved` because section 7 says "hook cases open", not because their own tests fail. Untying them would label ten severity-3 claims `enforced` now; that is the owner's decision.
+4. **The review claims name a planned test.** No test shows that a run is refused without the reviewing stage's receipt, so `independent-review` names one marked "planned", which never counts.
+5. **A skills-only copy.** Whether one may exist is still decided for the item as a whole, by the rule and the floors in force before claims (kept in the catalog as `skillFloor`). Deciding it claim by claim would refuse a skills-only copy of every pack with roles, which changes a product feature and is not decided here.
+6. **Retention is not implemented.** The line now says the period is the author's and that nothing deletes anything. Deleting folders in a developer's project is better built with the state folder (F3). `~/.agent-factory/state/` is not declared because it does not exist yet; the document says the pack stores nothing outside the project, which is true today.
+7. **V20 and V02.** V02 already fails a stored block that differs from a fresh one; V20 names the case of a label stronger than the evidence. A version may now carry a pre-release suffix, V21 warns, and `package` refuses a stable or 1.0 version while a claim is below its minimum.
+8. **Live evidence.** One file for each case in `evidence/live/`, with the fields of section 4. A record made against other inputs is stale and counts as not run. The behavioural runner does not write these files yet.
+9. **The sandbox column** reads "not tested" everywhere until S1 records a run.
+10. **The enterprise team's spec** is version 0.4.0-pre.1, with a changelog entry that lists every item whose label changed. The pack is not regenerated or published by this change.
 
 **Justification.** The row label becomes a statement a reader can check: the weakest thing the row covers, with the evidence under it.
 

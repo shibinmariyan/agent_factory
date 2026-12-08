@@ -28,3 +28,11 @@ test('team source: the overlay files are present and carry no personal path', ()
   }
   assert.ok(fs.statSync(path.join(SRC, 'apply-to-repo.sh')).mode & 0o100, 'apply-to-repo.sh is executable');
 });
+test('team source: the hand-written status line states the version and the count of claims below minimum that the spec resolves to', () => {
+  const spec = JSON.parse(fs.readFileSync(path.join(SRC, 'spec.json'), 'utf8'));
+  const total = spec.resolved.controls.reduce((n, c) => n + (c.claims || []).length, 0);
+  const readme = fs.readFileSync(path.join(SRC, 'overlay', 'README.md'), 'utf8');
+  assert.ok(readme.includes(`**Status: ${spec.identity.version}, pre-release. ${spec.resolved.belowMinimum} of its ${total} claims`), 'update the status line in overlay/README.md');
+  assert.equal(spec.changelog[0].version, spec.identity.version);
+  assert.doesNotMatch(fs.readFileSync(path.join(SRC, 'overlay', 'GOVERNANCE.owasp.md'), 'utf8'), /\| Enforced by/);
+});
