@@ -5,9 +5,11 @@
         "No file of the team changed. `GOVERNANCE.md` changed: five claims now have tests behind them.",
         "From `unproved` to `scripted`: LLM07, LLM10, ASVS, OWASP Top 10 and CWE Top 25. Five tests now show that the security review cannot be left out, that its role is not the author and cannot change the code, that QA and the commit wait for its pass, and that a run or a commit is refused without the reviewer's receipt and the reviewer's own calls.",
         "What the tests also showed: `end` of the review stage accepts a verdict that no call of the reviewer stands behind. QA may then begin. The commit and `accept` refuse it. This is stated under the claims.",
+        "The published repository gains tests of its own for the hook and the run script, a workflow that runs them, a rewritten README, and `LIMITATIONS.md` and `CONTRIBUTING.md`. These are written by hand and are not generated.",
+        "This work was numbered 0.4.0-pre.2 before release. Nothing was published under that number.",
         "5 of the 58 claims are below their minimum. This is still a pre-release."
       ],
-      "version": "0.4.0-pre.2"
+      "version": "0.4.1-pre.1"
     },
     {
       "lines": [
@@ -936,7 +938,7 @@
     "name": "enterprise-software-engineering-team",
     "owner": "enterprise-software-engineering-team maintainers",
     "repository": "shibinmariyan/enterprise-software-engineering-team",
-    "version": "0.4.0-pre.2"
+    "version": "0.4.1-pre.1"
   },
   "job": {
     "input": "A development request in plain language, optionally with a ticket id and the name of a branch to stay on.",

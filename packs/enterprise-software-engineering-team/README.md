@@ -6,6 +6,7 @@ This folder is the source the published pack is built from. The pack itself is g
 |---|---|
 | `spec.json` | The pack's spec. The factory generates every pack file from it. |
 | `overlay/README.md`, `overlay/SECURITY.md` | Hand-written. They replace the generated files of the same name in the published repository; the generated README is kept there as `PACK-README.md`. |
+| `overlay/LIMITATIONS.md`, `overlay/CONTRIBUTING.md` | Hand-written. Copied into the published repository as they are. |
 | `overlay/GOVERNANCE.owasp.md` | Hand-written. It is appended to the generated `GOVERNANCE.md`. |
 | `apply-to-repo.sh` | Lays a generated pack and the overlay into a clone of the published repository. It does not commit or push. |
 
