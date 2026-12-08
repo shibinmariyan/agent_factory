@@ -1,0 +1,333 @@
+{
+  "run": "20261208052512-9343d8",
+  "takenAt": "2026-12-08T05:31:57.321Z",
+  "rows": [
+    {
+      "who": "herbie",
+      "stage": "backend",
+      "kind": "first work",
+      "source": "measured",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "replies": 6,
+      "tokensIn": 12,
+      "tokensOut": 3769,
+      "cacheRead": 113514,
+      "cacheWrite": 30199,
+      "toolCalls": 15,
+      "seconds": 26,
+      "replyChars": 1198,
+      "filesRead": [
+        ".agent-factory/runs/enterprise-software-engineering-team/20261208052512-9343d8/handoffs/test-plan.json",
+        "backend/package.json",
+        "backend/src/server.js",
+        "backend/test/server.test.js",
+        "docs/architecture/project-facts.md",
+        "docs/test/mt-1-health-endpoint.md"
+      ],
+      "replyOver": false
+    },
+    {
+      "who": "edith",
+      "stage": "security-review",
+      "kind": "first work",
+      "source": "measured",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "replies": 4,
+      "tokensIn": 8,
+      "tokensOut": 5422,
+      "cacheRead": 67535,
+      "cacheWrite": 30868,
+      "toolCalls": 13,
+      "seconds": 35,
+      "replyChars": 1405,
+      "filesRead": [
+        ".agent-factory/runs/enterprise-software-engineering-team/20261208052512-9343d8/handoffs/backend.json",
+        "backend/package.json",
+        "backend/src/server.js",
+        "backend/test/server.test.js",
+        "docs/architecture/project-facts.md"
+      ],
+      "replyOver": false
+    },
+    {
+      "who": "vision",
+      "stage": "onboarding",
+      "kind": "first work",
+      "source": "measured",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "replies": 8,
+      "tokensIn": 16,
+      "tokensOut": 9867,
+      "cacheRead": 185601,
+      "cacheWrite": 41110,
+      "toolCalls": 25,
+      "seconds": 66,
+      "replyChars": 1718,
+      "filesRead": [
+        "<workspace>/factory-out/0.3.0/enterprise-software-engineering-team/README.md",
+        ".agent-factory/runs/enterprise-software-engineering-team/20261208052512-9343d8/run.json",
+        "README.md",
+        "backend/migrations/001_create_users.sql",
+        "backend/migrations/002_create_orders.sql",
+        "backend/package.json",
+        "backend/src/orders.js",
+        "backend/src/server.js",
+        "backend/src/users.js",
+        "backend/test/server.test.js",
+        "docs/agent-context/project-context.md",
+        "frontend/package.json",
+        "frontend/src/profile.js",
+        "frontend/test/profile.test.js"
+      ],
+      "replyOver": false
+    },
+    {
+      "who": "karen",
+      "stage": "test-plan",
+      "kind": "first work",
+      "source": "measured",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "replies": 4,
+      "tokensIn": 8,
+      "tokensOut": 4126,
+      "cacheRead": 65787,
+      "cacheWrite": 21492,
+      "toolCalls": 7,
+      "seconds": 28,
+      "replyChars": 1244,
+      "filesRead": [
+        "docs/architecture/project-facts.md"
+      ],
+      "replyOver": false
+    },
+    {
+      "who": "karen",
+      "stage": "qa",
+      "kind": "first work",
+      "source": "measured",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "replies": 8,
+      "tokensIn": 16,
+      "tokensOut": 7641,
+      "cacheRead": 207031,
+      "cacheWrite": 26776,
+      "toolCalls": 18,
+      "seconds": 51,
+      "replyChars": 1698,
+      "filesRead": [
+        ".agent-factory/runs/enterprise-software-engineering-team/20261208052512-9343d8/handoffs/backend.json",
+        ".agent-factory/runs/enterprise-software-engineering-team/20261208052512-9343d8/handoffs/security-review.json",
+        ".agent-factory/runs/enterprise-software-engineering-team/20261208052512-9343d8/handoffs/test-plan.json",
+        "backend/package.json",
+        "backend/src/server.js",
+        "backend/test/server.test.js",
+        "docs/architecture/project-facts.md",
+        "docs/security/mt-1-health-endpoint.md",
+        "docs/test/mt-1-health-endpoint.md"
+      ],
+      "replyOver": false
+    },
+    {
+      "who": "karen",
+      "stage": "qa",
+      "kind": "fix cycle 1",
+      "source": "measured",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "replies": 4,
+      "tokensIn": 8,
+      "tokensOut": 4489,
+      "cacheRead": 76307,
+      "cacheWrite": 23135,
+      "toolCalls": 16,
+      "seconds": 28,
+      "replyChars": 1430,
+      "filesRead": [
+        ".agent-factory/runs/enterprise-software-engineering-team/20261208052512-9343d8/decisions.md",
+        ".agent-factory/runs/enterprise-software-engineering-team/20261208052512-9343d8/handoffs/backend.json",
+        ".agent-factory/runs/enterprise-software-engineering-team/20261208052512-9343d8/handoffs/security-review.json",
+        ".agent-factory/runs/enterprise-software-engineering-team/20261208052512-9343d8/handoffs/test-plan.json",
+        "backend/src/server.js",
+        "backend/test/server.test.js",
+        "docs/test/mt-1-health-endpoint.md",
+        "tests/api/health.test.mjs"
+      ],
+      "replyOver": false
+    },
+    {
+      "who": "orchestrator",
+      "source": "measured",
+      "countedFrom": "pack load",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "replies": 34,
+      "tokensIn": 68,
+      "tokensOut": 17422,
+      "cacheRead": 1994414,
+      "cacheWrite": 59931,
+      "toolCalls": 36
+    }
+  ],
+  "total": {
+    "replies": 68,
+    "tokensIn": 136,
+    "tokensOut": 52736,
+    "cacheRead": 2710189,
+    "cacheWrite": 233511,
+    "toolCalls": 130
+  },
+  "orchestratorCounted": true,
+  "models": {
+    "chosen": {
+      "dum-e": "sonnet",
+      "edith": "sonnet",
+      "friday": "sonnet",
+      "griot": "sonnet",
+      "herbie": "sonnet",
+      "jocasta": "sonnet",
+      "karen": "sonnet",
+      "vision": "sonnet"
+    },
+    "mismatches": []
+  },
+  "byRole": {
+    "herbie": {
+      "tokensIn": 12,
+      "tokensOut": 3769,
+      "cacheRead": 113514,
+      "cacheWrite": 30199,
+      "all": 147494,
+      "starts": 1
+    },
+    "edith": {
+      "tokensIn": 8,
+      "tokensOut": 5422,
+      "cacheRead": 67535,
+      "cacheWrite": 30868,
+      "all": 103833,
+      "starts": 1
+    },
+    "vision": {
+      "tokensIn": 16,
+      "tokensOut": 9867,
+      "cacheRead": 185601,
+      "cacheWrite": 41110,
+      "all": 236594,
+      "starts": 1
+    },
+    "karen": {
+      "tokensIn": 32,
+      "tokensOut": 16256,
+      "cacheRead": 349125,
+      "cacheWrite": 71403,
+      "all": 436816,
+      "starts": 3
+    },
+    "orchestrator": {
+      "tokensIn": 68,
+      "tokensOut": 17422,
+      "cacheRead": 1994414,
+      "cacheWrite": 59931,
+      "all": 2071835,
+      "starts": 1
+    }
+  },
+  "byStage": {
+    "backend": {
+      "tokensIn": 12,
+      "tokensOut": 3769,
+      "cacheRead": 113514,
+      "cacheWrite": 30199,
+      "all": 147494,
+      "starts": 1
+    },
+    "security-review": {
+      "tokensIn": 8,
+      "tokensOut": 5422,
+      "cacheRead": 67535,
+      "cacheWrite": 30868,
+      "all": 103833,
+      "starts": 1
+    },
+    "onboarding": {
+      "tokensIn": 16,
+      "tokensOut": 9867,
+      "cacheRead": 185601,
+      "cacheWrite": 41110,
+      "all": 236594,
+      "starts": 1
+    },
+    "test-plan": {
+      "tokensIn": 8,
+      "tokensOut": 4126,
+      "cacheRead": 65787,
+      "cacheWrite": 21492,
+      "all": 91413,
+      "starts": 1
+    },
+    "qa": {
+      "tokensIn": 24,
+      "tokensOut": 12130,
+      "cacheRead": 283338,
+      "cacheWrite": 49911,
+      "all": 345403,
+      "starts": 2
+    },
+    "orchestrator": {
+      "tokensIn": 68,
+      "tokensOut": 17422,
+      "cacheRead": 1994414,
+      "cacheWrite": 59931,
+      "all": 2071835,
+      "starts": 1
+    }
+  },
+  "byTier": {
+    "sonnet": {
+      "tokensIn": 136,
+      "tokensOut": 52736,
+      "cacheRead": 2710189,
+      "cacheWrite": 233511,
+      "all": 2996572,
+      "starts": 7
+    }
+  },
+  "largestStages": [
+    {
+      "stage": "qa",
+      "all": 345403
+    },
+    {
+      "stage": "onboarding",
+      "all": 236594
+    },
+    {
+      "stage": "backend",
+      "all": 147494
+    }
+  ],
+  "largest": [
+    {
+      "who": "orchestrator",
+      "all": 2071835,
+      "share": 69
+    },
+    {
+      "who": "karen",
+      "all": 436816,
+      "share": 15
+    }
+  ]
+}
