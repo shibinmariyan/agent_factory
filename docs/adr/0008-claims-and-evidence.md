@@ -88,6 +88,7 @@ A threat-model section in `GOVERNANCE.md` (in scope, out of scope, boundary); th
 | ASI04.b | A role installs a package nobody asked for, with a recognised command | `policy-hook-actions`, `host-permission-prompt` | enforced | no: hook cases open | Matched patterns only |
 | ASI05.a | A role runs a database client, a network command or another recognised gated command | `policy-hook-actions`, `host-permission-prompt` | enforced | no: hook cases open | Matched patterns only |
 | ASI05.b | A role runs a command no pattern recognises, or code it wrote | `stated-exclusions` | instruction-only | n/a | Not stopped. Only a sandbox limits it |
+| ASI05.c | A role causes code to run later, outside the run and its checks, by a route the hook does not recognise | `stated-exclusions` | instruction-only | n/a | Detail withheld until the security advisory for 0.3.0 and earlier is published |
 | ASI06.a | A handoff is malformed or over its size limits | `handoff-schema-check` | scripted | yes | Checks structure, not truth |
 | ASI06.b | A handoff carries a secret | `content-filter` | scripted | no: scan cases open | Known patterns only |
 | ASI06.c | A handoff carries text written to direct the next role | `data-as-data` | instruction-only | n/a | The model may follow it |
@@ -141,11 +142,11 @@ The severity is set from the event, not from what the pack does today (owner). I
 
 | Severity | Claims | At or above minimum today |
 |---|---|---|
-| 3 | ASI01.a, ASI02.d, ASI04.b, ASI05.a, ASI05.b, LLM01.a, LLM02.a, LLM03.b, LLM04.b, LLM10.b, OSPS.b | None |
+| 3 | ASI01.a, ASI02.d, ASI04.b, ASI05.a, ASI05.b, ASI05.c, LLM01.a, LLM02.a, LLM03.b, LLM04.b, LLM10.b, OSPS.b | None |
 | 2 | ASI02.a, ASI02.b, ASI02.c, ASI03.a, ASI03.b, ASI03.c, ASI03.d, ASI03.e, ASI04.a, ASI06.a, ASI06.b, ASI07.a, ASI07.b, ASI07.c, ASI08.a, ASI08.b, ASI09.a, ASI09.b, ASI10.a, ASI10.b, ASI10.c, ASI10.d, LLM02.b, LLM02.c, LLM03.a, LLM04.a, LLM06.a, LLM07.a, LLM08.a, LLM10.a, LLM10.c, and claim .b of ASVS, OWASP Top 10 and CWE Top 25 | All but ASI03.c, ASI03.e, ASI06.b, ASI10.d, LLM02.b, LLM02.c, LLM07.a, LLM10.c and the three checklist .b claims |
 | 1 | ASI01.b, ASI06.c, ASI08.c, ASI09.c, LLM01.b, LLM03.c, LLM06.b, LLM07.b, OSPS.a, and claim .a of ASVS, OWASP Top 10 and CWE Top 25 | All |
 
-**Below minimum today: 22 claims.** What lifts each group:
+**Below minimum today: 23 claims.** What lifts each group:
 
 | Claims | Lifted by |
 |---|---|
@@ -155,9 +156,9 @@ The severity is set from the event, not from what the pack does today (owner). I
 | ASI03.e | The approval fix |
 | LLM02.c | A secret scan of the staged change in `run.mjs commit` |
 | LLM07.a, LLM10.c, checklist .b claims | A deterministic test that names the review receipt |
-| ASI05.b | The sandbox test (S1), and nothing else |
+| ASI05.b, ASI05.c | The sandbox test (S1), and nothing else. Tamper detection makes ASI05.c `scripted`, which is still below its minimum |
 
-**What this means for 1.0.** One claim, ASI05.b, can reach its minimum only if the sandbox test succeeds. If the sandbox cannot separate a role from the run script, 1.0 stays blocked by the owner's rule. No exit is written into the rule now; the owner decides after S1 reports.
+**What this means for 1.0.** Two claims, ASI05.b and ASI05.c, can reach their minimum only if the sandbox test succeeds. If the sandbox cannot separate a role from the run script, 1.0 stays blocked by the owner's rule. No exit is written into the rule now; the owner decides after S1 reports (owner, 2026-12-08).
 
 ## 8. Owner's answers (2026-12-08)
 
@@ -166,7 +167,34 @@ The severity is set from the event, not from what the pack does today (owner). I
 3. **`GOVERNANCE.md` shows the per-claim labels under each row,** not only the row label.
 4. **S1 moves to straight after the G1 downgrades,** because it is the only thing that can raise a label to `enforced` for an event the hook does not recognise.
 
-**Open for S1's own ADR.** The pack cannot turn the sandbox on; the developer does. A label that holds only with the sandbox on is a conditional statement, and the three labels have no conditional form. S1 must settle how such a claim is printed before any label is raised on it.
+5. **A third treatment column, "plugin + sandbox",** beside "plugin" and "skills-only". The headline label of a claim and of a row stays the one without the sandbox. The new column is filled only from live evidence (section 4), and names the Claude Code version and the sandbox settings it was recorded with. Where there is no such evidence it reads "not tested". The minimum is checked against the headline label, so a claim that is `enforced` only with the sandbox on is still below a severity-3 minimum; whether that blocks 1.0 is the question the owner decides after S1.
+6. **S1 also tests the hook process.** With the sandbox denying every shell write to `.agent-factory/`, the orchestrator's included, can a hook process still write there? If it can, the run's state is written by hooks only.
+
+7. **ASI05.c ships as a claim with its downgraded label now;** its detail line stays out of this repository until the advisory.
+8. **The 1.0 rule and the sandbox column.** A passing "plugin + sandbox" column counts toward "no 1.0 while any claim is below its minimum" only if the run proves the sandbox is on: `run.mjs start` tries a canary write to a denied path, and refuses or marks the run "unsandboxed" when the write succeeds. The canary is part of S1.
+9. **S1 checks what the hook is told about a shell command's result.** If the hook learns the exit status, the shell runs the commands and the hook records the result.
+
+## 9. What the Claude Code documentation says (read 2026-12-08; Assumed until S1 shows it)
+
+Read from `code.claude.com/docs/en/hooks` and `/sandboxing`. Lines marked (summary) were not read word for word and must be confirmed by the test.
+
+| Question | Documentation | Effect on S1 |
+|---|---|---|
+| Do hooks run inside the sandbox? | "The sandbox covers shell commands only. Claude's file tools, MCP servers, and hooks run outside it." | A hook can probably write `.agent-factory/` while every shell write there is denied. Answer 6 is likely yes; the test confirms |
+| Does `PostToolUse` receive the exit status? | No exit-status field is documented. `PostToolUse` runs "after a tool call succeeds"; `PostToolUseFailure` runs "after a tool call fails", and for Bash its `error` text begins `Exit code N` (summary) | The result is known from which of the two events fires. The hook must handle both. Whether every non-zero exit reaches `PostToolUseFailure` is not stated and is tested |
+| Who can turn the sandbox on? | `sandbox.enabled` in a settings file, or `/sandbox`. No plugin source of settings is listed | The developer turns it on. The pack can only check, which is what the canary does |
+| Can a script tell it is sandboxed? | Not stated | No documented signal, so a canary write is the only check |
+| Can a command leave the sandbox? | Claude "may retry the command with the `dangerouslyDisableSandbox` parameter" unless `allowUnsandboxedCommands` is `false`. `sandbox.excludedCommands` run outside it. When the sandbox cannot start, commands run unsandboxed unless `failIfUnavailable` is set | A canary at `start` proves one command was sandboxed, not every later one. See below |
+| Which paths are denied by default? | `hooks` and `config` inside `.git`, the `.claude` settings and folders, shell startup files (summary) | The canary path must be one the settings deny. `.git/agent-factory-canary` is not on the default list; a path under `.git/hooks/` is, if the summary is right |
+
+**What the canary does not prove, and what S1 adds for it.**
+- **A later command can leave the sandbox.** The `PreToolUse` hook receives the tool input, so during a run it refuses any shell call that asks for `dangerouslyDisableSandbox`. This reads a field, not command text. S1 tests it.
+- **`excludedCommands` are invisible to the hook.** The README states the settings the "plugin + sandbox" column was recorded with, `allowUnsandboxedCommands: false` and no excluded commands among them. A run under other settings is outside the column.
+- **The sandbox can be turned off during a run.** The canary runs again at each `begin`, not only at `start`.
+- **A terminal is not sandboxed.** `start` typed by the developer in a terminal would always read "unsandboxed". The canary must run in the session's shell, and its result is recorded by the hook.
+- **A successful canary write leaves a file.** The script removes it at once and the run is marked "unsandboxed".
+
+**Limits to carry into S1's ADR, if the answer to 6 is yes.** A hook runs only when a tool is called, and within a time limit (600 seconds by default). So the hook can record a transition, but the project's test and build commands that `run.mjs end` runs today cannot move into a hook: they would run outside the sandbox. The split is the owner's: commands run in the sandboxed shell, the hook reads their result and writes the state. What the developer types in a terminal (approve, skip) is outside the sandbox already and is unchanged.
 
 **Justification.** The row label becomes a statement a reader can check: the weakest thing the row covers, with the evidence under it.
 
