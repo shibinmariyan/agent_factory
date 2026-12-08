@@ -330,6 +330,7 @@ function teamFiles(spec, catalog, view, files) {
   files[`skills/${name}/SKILL.md`] = render(tpl('team/SKILL.md.tpl'), view);
   files[`skills/${name}/scripts/run.mjs`] = tpl('shared/run/run.mjs');
   files[`skills/${name}/scripts/verify.mjs`] = tpl('shared/run/verify.mjs');
+  files[`skills/${name}/scripts/secrets.mjs`] = tpl('shared/run/secrets.mjs');
   const commit = coord.commitAfter ? { commit: { after: coord.commitAfter, protectedBranches, ...(coord.branchPattern ? { branchPattern: coord.branchPattern, branchHint: coord.branchHint || coord.branchPattern } : {}) } } : {};
   files[`skills/${name}/scripts/run-config.json`] = stable({
     pack: name, hooks: true, solo: solo.ok, minHostVersion: MIN_HOST_VERSION, stages: coord.stages, handoffs, gates,

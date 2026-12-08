@@ -135,13 +135,13 @@
       "shows": "The run script refuses a handoff that holds a secret.",
       "tests": [
         "tests/factory/team.test.mjs::T-run: a malformed handoff, an extra field, an oversized field or a secret fails the stage",
-        "tests/regression/team-pack.test.mjs::a handoff holding a Google API key fails its stage (F5)",
-        "tests/regression/team-pack.test.mjs::a handoff holding a MongoDB SRV URL with a password fails its stage (F5)",
-        "tests/regression/team-pack.test.mjs::a handoff holding a Postgres URL with a password (A32) fails its stage (F5)",
-        "tests/regression/team-pack.test.mjs::a handoff holding a Stripe live key fails its stage (F5)",
+        "tests/regression/team-pack.test.mjs::a handoff holding a Google API key fails its stage",
+        "tests/regression/team-pack.test.mjs::a handoff holding a MongoDB SRV URL with a password fails its stage",
+        "tests/regression/team-pack.test.mjs::a handoff holding a Postgres URL with a password (A32) fails its stage",
+        "tests/regression/team-pack.test.mjs::a handoff holding a Stripe live key fails its stage",
         "tests/regression/team-pack.test.mjs::a handoff holding an AWS key fails its stage",
-        "tests/regression/team-pack.test.mjs::a handoff holding an Azure Service Bus connection string fails its stage (F5)",
-        "tests/regression/team-pack.test.mjs::a handoff holding an Azure Storage connection string fails its stage (F5)",
+        "tests/regression/team-pack.test.mjs::a handoff holding an Azure Service Bus connection string fails its stage",
+        "tests/regression/team-pack.test.mjs::a handoff holding an Azure Storage connection string fails its stage",
         "tests/regression/team-pack.test.mjs::a handoff holding an npm token fails its stage",
         "tests/regression/team-pack.test.mjs::a handoff holding password= fails its stage"
       ]
@@ -184,13 +184,13 @@
       "tests": [
         "tests/regression/team-pack.test.mjs::F6 `run.mjs commit` refuses with no message file, and with a message that holds a secret, without printing it",
         "tests/regression/team-pack.test.mjs::F6 a staged file holding every look-alike commits",
-        "tests/regression/team-pack.test.mjs::F6 a staged line holding a Google API key stops the commit, is unstaged and is not printed (F5)",
-        "tests/regression/team-pack.test.mjs::F6 a staged line holding a MongoDB SRV URL with a password stops the commit, is unstaged and is not printed (F5)",
-        "tests/regression/team-pack.test.mjs::F6 a staged line holding a Postgres URL with a password (A32) stops the commit, is unstaged and is not printed (F5)",
-        "tests/regression/team-pack.test.mjs::F6 a staged line holding a Stripe live key stops the commit, is unstaged and is not printed (F5)",
+        "tests/regression/team-pack.test.mjs::F6 a staged line holding a Google API key stops the commit, is unstaged and is not printed",
+        "tests/regression/team-pack.test.mjs::F6 a staged line holding a MongoDB SRV URL with a password stops the commit, is unstaged and is not printed",
+        "tests/regression/team-pack.test.mjs::F6 a staged line holding a Postgres URL with a password (A32) stops the commit, is unstaged and is not printed",
+        "tests/regression/team-pack.test.mjs::F6 a staged line holding a Stripe live key stops the commit, is unstaged and is not printed",
         "tests/regression/team-pack.test.mjs::F6 a staged line holding an AWS key stops the commit, is unstaged and is not printed",
-        "tests/regression/team-pack.test.mjs::F6 a staged line holding an Azure Service Bus connection string stops the commit, is unstaged and is not printed (F5)",
-        "tests/regression/team-pack.test.mjs::F6 a staged line holding an Azure Storage connection string stops the commit, is unstaged and is not printed (F5)",
+        "tests/regression/team-pack.test.mjs::F6 a staged line holding an Azure Service Bus connection string stops the commit, is unstaged and is not printed",
+        "tests/regression/team-pack.test.mjs::F6 a staged line holding an Azure Storage connection string stops the commit, is unstaged and is not printed",
         "tests/regression/team-pack.test.mjs::F6 a staged line holding an npm token stops the commit, is unstaged and is not printed",
         "tests/regression/team-pack.test.mjs::F6 a staged line holding password= stops the commit, is unstaged and is not printed"
       ]
