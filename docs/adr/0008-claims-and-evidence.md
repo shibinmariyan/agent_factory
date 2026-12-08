@@ -185,14 +185,20 @@ Read from `code.claude.com/docs/en/hooks` and `/sandboxing`. Lines marked (summa
 | Who can turn the sandbox on? | `sandbox.enabled` in a settings file, or `/sandbox`. No plugin source of settings is listed | The developer turns it on. The pack can only check, which is what the canary does |
 | Can a script tell it is sandboxed? | Not stated | No documented signal, so a canary write is the only check |
 | Can a command leave the sandbox? | Claude "may retry the command with the `dangerouslyDisableSandbox` parameter" unless `allowUnsandboxedCommands` is `false`. `sandbox.excludedCommands` run outside it. When the sandbox cannot start, commands run unsandboxed unless `failIfUnavailable` is set | A canary at `start` proves one command was sandboxed, not every later one. See below |
-| Which paths are denied by default? | `hooks` and `config` inside `.git`, the `.claude` settings and folders, shell startup files (summary) | The canary path must be one the settings deny. `.git/agent-factory-canary` is not on the default list; a path under `.git/hooks/` is, if the summary is right |
+| Which paths are denied by default? | `hooks` and `config` inside `.git`, the `.claude` settings and folders, shell startup files (summary) | The canary is `.git/hooks/agent-factory-canary.txt` (owner): inside a folder denied by default, if the summary is right |
 
 **What the canary does not prove, and what S1 adds for it.**
 - **A later command can leave the sandbox.** The `PreToolUse` hook receives the tool input, so during a run it refuses any shell call that asks for `dangerouslyDisableSandbox`. This reads a field, not command text. S1 tests it.
 - **`excludedCommands` are invisible to the hook.** The README states the settings the "plugin + sandbox" column was recorded with, `allowUnsandboxedCommands: false` and no excluded commands among them. A run under other settings is outside the column.
 - **The sandbox can be turned off during a run.** The canary runs again at each `begin`, not only at `start`.
 - **A terminal is not sandboxed.** `start` typed by the developer in a terminal would always read "unsandboxed". The canary must run in the session's shell, and its result is recorded by the hook.
-- **A successful canary write leaves a file.** The script removes it at once and the run is marked "unsandboxed".
+- **A successful canary write leaves a file.** The script deletes it immediately and the run is marked "unsandboxed" (owner). The file is a `.txt` and is never made executable, so git does not run it.
+- **A write can fail for another reason.** Only a permission refusal counts as "sandboxed". A missing `.git/hooks` folder, a git worktree (where `.git` is a file) or a read-only disk is "cannot tell", and that is treated as "unsandboxed".
+
+**`verify.mjs` prints the developer's sandbox settings (owner, 2026-12-08).** Read-only: `sandbox.enabled`, `allowUnsandboxedCommands` and `excludedCommands`. The developer runs it from a terminal; no role and not the orchestrator, and roles still never read `.claude/`. Limits it must print with the values:
+- Settings come from several files (user, project, project-local, managed) and from the `--settings` flag and `/sandbox` in a session. The script prints what each file it can read says and where, not the value in force. The canary is the proof; this is the explanation when the canary fails.
+- It prints these three keys and nothing else from the files.
+- The hook refuses `verify.mjs` with the settings option to every caller during a run, so that the rule about `.claude/` has no exception inside a session.
 
 **Limits to carry into S1's ADR, if the answer to 6 is yes.** A hook runs only when a tool is called, and within a time limit (600 seconds by default). So the hook can record a transition, but the project's test and build commands that `run.mjs end` runs today cannot move into a hook: they would run outside the sandbox. The split is the owner's: commands run in the sandboxed shell, the hook reads their result and writes the state. What the developer types in a terminal (approve, skip) is outside the sandbox already and is unchanged.
 
